@@ -10,6 +10,26 @@ jobs:
   backend-checks:
     name: Backend Lint, Test & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: smart_cmms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d smart_cmms_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RUN_POSTGRES_TESTS: '1'
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USERNAME: postgres
+      DB_PASSWORD: test-only
+      DB_NAME: smart_cmms_test
+      DB_SYNCHRONIZE: 'false'
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -29,13 +49,16 @@ jobs:
         run: npm run lint --if-present
         continue-on-error: true
 
-      - name: Run Backend Unit Tests
+      - name: Run Backend Unit and PostgreSQL Integration Tests
         working-directory: backend
-        run: npm run test --if-present -- --passWithNoTests
+        run: npm run test -- --runInBand
 
       - name: Build Backend
         working-directory: backend
         run: npm run build
+
+      - name: Verify SQL and entity compatibility
+        run: node backend/src/database/verify-schema.cjs
 
   frontend-checks:
     name: Frontend Lint & Build

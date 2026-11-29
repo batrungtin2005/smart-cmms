@@ -28,6 +28,10 @@ import { WorkOrderActor } from "./work-orders.service";
 export class MaterialRequestsService {
   constructor(private readonly database: DataSource) {}
 
+  private inTransaction<T>(manager: EntityManager | undefined, work: (m: EntityManager) => Promise<T>): Promise<T> {
+    return manager ? work(manager) : this.database.transaction(work);
+  }
+
   private role(actor: WorkOrderActor, roles: string[]) {
     if (!actor?.id || !roles.includes(actor.role?.name))
       throw new ForbiddenException();
@@ -49,9 +53,10 @@ export class MaterialRequestsService {
     workOrderId: string,
     dto: CreateMaterialRequestDto,
     actor: WorkOrderActor,
+    transaction?: EntityManager,
   ) {
     this.role(actor, ["TECHNICIAN"]);
-    return this.database.transaction(async (manager) => {
+    return this.inTransaction(transaction, async (manager) => {
       const wo = await manager.findOne(WorkOrder, {
         where: { id: workOrderId },
         lock: { mode: "pessimistic_write" },
@@ -166,6 +171,7 @@ export class MaterialRequestsService {
     action: "approve" | "reject" | "cancel",
     actor: WorkOrderActor,
     reason?: string,
+    transaction?: EntityManager,
   ) {
     this.role(
       actor,
@@ -178,7 +184,7 @@ export class MaterialRequestsService {
       throw new BadRequestException(
         "A reason is required (max 1000 characters)",
       );
-    return this.database.transaction(async (manager) => {
+    return this.inTransaction(transaction, async (manager) => {
       const candidate = await manager.findOneBy(MaterialRequest, { id });
       if (
         !candidate ||

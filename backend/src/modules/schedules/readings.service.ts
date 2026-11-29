@@ -1,3 +1,4 @@
+import { refreshReliabilityCache } from '../reports/reliability';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { createHash } from "crypto";
 import { DataSource, EntityManager, In } from "typeorm";
@@ -119,7 +120,10 @@ export class ReadingsService {
   private async refreshMeters(manager: EntityManager, ids: string[]) {
     for (const id of ids) {
       const latest = await manager.findOne(AssetReading, { where: { assetId: id, parameter: "OPERATING_HOURS", isCurrentVersion: true }, order: { measuredAt: "DESC" } });
-      if (latest) await manager.update(Asset, id, { operatingHours: Number(latest.value) });
+      if (latest) {
+        await manager.update(Asset, id, { operatingHours: Number(latest.value) });
+        await refreshReliabilityCache(manager, id);
+      }
     }
   }
   async confirm(id: string, actor: PmActor) {
