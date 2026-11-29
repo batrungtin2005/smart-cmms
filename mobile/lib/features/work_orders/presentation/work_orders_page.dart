@@ -7,6 +7,7 @@ import '../../../core/network/api_client.dart';
 import '../domain/work_order.dart';
 import '../domain/work_order_repository.dart';
 import '../domain/local_work_orders.dart';
+import '../domain/sync_work_orders.dart';
 import 'work_order_controller.dart';
 import 'work_order_labels.dart';
 
@@ -47,6 +48,7 @@ class _WorkOrdersPageState extends State<WorkOrdersPage> {
       : null;
   Future<void> _draftWrites = Future.value();
   StreamSubscription<void>? _connectionSubscription;
+  StreamSubscription<void>? _syncSubscription;
   int _draftRevision = 0;
   String? _draftMessage;
 
@@ -57,12 +59,22 @@ class _WorkOrdersPageState extends State<WorkOrdersPage> {
     _connectionSubscription = _local?.connectionChanges.listen((_) {
       if (mounted) setState(() {});
     });
+    final sync = widget.repository is SyncWorkOrders
+        ? widget.repository as SyncWorkOrders
+        : null;
+    _syncSubscription = sync?.syncChanges.listen((_) {
+      if (!mounted || sync.syncing || _work.actionBusy) return;
+      final id = _work.selectedId;
+      unawaited(_guard(
+          id == null ? _work.load(filter: _work.priority) : _work.open(id)));
+    });
     unawaited(_guard(_work.load()));
   }
 
   @override
   void dispose() {
     unawaited(_connectionSubscription?.cancel());
+    unawaited(_syncSubscription?.cancel());
     _work.dispose();
     _notes.dispose();
     _rootCause.dispose();

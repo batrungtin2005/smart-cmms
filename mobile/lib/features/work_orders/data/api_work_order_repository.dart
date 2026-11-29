@@ -308,6 +308,8 @@ class ApiWorkOrderRepository implements WorkOrderRepository {
       technicianId: owner,
       priority: priority,
       status: status,
+      syncSequence:
+          json['syncSequence'] == null ? null : _int(json['syncSequence']),
       description: _optionalString(json['description']),
       scheduledEnd: _date(json['scheduledEndDate']),
       startedAt: _date(json['startTime']),

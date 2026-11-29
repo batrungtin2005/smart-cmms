@@ -17,6 +17,7 @@ import 'features/auth/data/session_store.dart';
 import 'features/work_orders/data/api_work_order_repository.dart';
 import 'features/work_orders/data/demo_work_order_repository.dart';
 import 'features/work_orders/data/offline_work_order_repository.dart';
+import 'features/work_orders/data/api_sync_gateway.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,6 +34,14 @@ Future<void> main() async {
   final lease = sessions == null ? null : SessionLease(tokens, sessions);
   final assets = AssetRepositoryImpl(api: api, tokens: tokens);
   final workOrders = ApiWorkOrderRepository(api: api, tokens: tokens);
+  final offlineWorkOrders = store == null
+      ? null
+      : OfflineWorkOrderRepository(
+          remote: workOrders,
+          store: store,
+          connection: connection,
+          checkAccess: lease!.check,
+          syncGateway: ApiSyncGateway(api: api, tokens: tokens));
   runApp(SmartCmmsApp(
     authRepository: AuthRepositoryImpl(
       remote: AuthRemoteDataSource(api),
@@ -51,15 +60,12 @@ Future<void> main() async {
         ? DemoWorkOrderRepository()
         : store == null
             ? workOrders
-            : OfflineWorkOrderRepository(
-                remote: workOrders,
-                store: store,
-                connection: connection,
-                checkAccess: lease!.check),
+            : offlineWorkOrders!,
     onDispose: () {
       api.close();
       unawaited(connection.close());
       if (store != null) unawaited(store.close());
+      if (offlineWorkOrders != null) unawaited(offlineWorkOrders.close());
     },
   ));
 }

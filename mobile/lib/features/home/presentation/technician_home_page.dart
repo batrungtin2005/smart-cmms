@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/network/api_client.dart';
+import '../../work_orders/domain/sync_work_orders.dart';
 
 import '../../auth/presentation/auth_controller.dart';
 import '../../assets/domain/asset_repository.dart';
@@ -26,10 +29,66 @@ class TechnicianHomePage extends StatefulWidget {
   State<TechnicianHomePage> createState() => _TechnicianHomePageState();
 }
 
-class _TechnicianHomePageState extends State<TechnicianHomePage> {
+class _TechnicianHomePageState extends State<TechnicianHomePage>
+    with WidgetsBindingObserver {
   bool _showScanner = false;
   bool _showWorkOrders = false;
   bool _showSync = false;
+  Timer? _syncTimer;
+  StreamSubscription<void>? _connection;
+  bool _autoRunning = false;
+  SyncWorkOrders? get _sync => widget.workOrderRepository is SyncWorkOrders
+      ? widget.workOrderRepository as SyncWorkOrders
+      : null;
+  LocalWorkOrders? get _local => widget.workOrderRepository is LocalWorkOrders
+      ? widget.workOrderRepository as LocalWorkOrders
+      : null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_sync?.syncAvailable == true) {
+      WidgetsBinding.instance.addObserver(this);
+      _connection =
+          _local?.connectionChanges.listen((_) => unawaited(_autoSync()));
+      _syncTimer = Timer.periodic(const Duration(seconds: 30),
+          (_) => unawaited(_autoSync(recheck: true)));
+      unawaited(_autoSync());
+    }
+  }
+
+  Future<void> _autoSync({bool recheck = false}) async {
+    if (_autoRunning || !mounted) return;
+    _autoRunning = true;
+    try {
+      if (recheck) await _local?.recheckConnection();
+      final user = widget.controller.user;
+      if (mounted && user != null && _local?.offline == false) {
+        await _sync?.synchronize(user.id, manual: false);
+      }
+    } on ApiException catch (e) {
+      if (mounted && [401, 403].contains(e.statusCode)) {
+        await widget.controller.signOut();
+      }
+    } catch (_) {
+      // Durable queue keeps failures for the sync screen and next bounded retry.
+    } finally {
+      _autoRunning = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_autoSync(recheck: true));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
+    unawaited(_connection?.cancel());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +99,7 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
       return SyncQueuePage(
           local: local,
           userId: widget.controller.user!.id,
+          onSessionExpired: widget.controller.signOut,
           onClose: () => setState(() => _showSync = false));
     }
     if (_showWorkOrders) {

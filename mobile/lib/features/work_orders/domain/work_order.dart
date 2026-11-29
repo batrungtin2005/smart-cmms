@@ -33,6 +33,7 @@ class WorkOrder {
       this.actualHours = 0,
       this.parts = const [],
       this.cachedAt,
+      this.syncSequence,
       this.pendingSync = false});
   final String id, code, title, assetId, assetCode, assetName, technicianId;
   final WorkOrderPriority priority;
@@ -47,6 +48,7 @@ class WorkOrder {
   final List<UsedPart> parts;
   final DateTime? cachedAt;
   final bool pendingSync;
+  final int? syncSequence;
   bool canStart(String userId) =>
       technicianId == userId &&
       [
@@ -70,6 +72,7 @@ class WorkOrder {
           double? actualHours,
           List<UsedPart>? parts,
           bool? pendingSync,
+          int? syncSequence,
           DateTime? cachedAt}) =>
       WorkOrder(
         id: id,
@@ -92,6 +95,7 @@ class WorkOrder {
         actualHours: actualHours ?? this.actualHours,
         parts: parts ?? this.parts,
         pendingSync: pendingSync ?? this.pendingSync,
+        syncSequence: syncSequence ?? this.syncSequence,
         cachedAt: cachedAt ?? this.cachedAt,
       );
 }

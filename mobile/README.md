@@ -2,7 +2,7 @@
 **Phụ trách chính:** SV05 (Mobile Engineer)  
 **Đối tượng sử dụng:** Kỹ thuật viên bảo trì hiện trường (Field Technicians)
 
-Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–4](docs/SV05_TIEN_DO.md).
+Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–5](docs/SV05_TIEN_DO.md).
 
 ---
 
@@ -65,7 +65,7 @@ Bản iOS cần được build và kiểm thử trên macOS có Xcode. Kiểm th
 - Gọi `GET /api/v1/assets/inspect/:code` với Bearer token, hiển thị tên, trạng thái, vị trí/xưởng, hãng/model/serial, giờ vận hành, thông số và tối đa 5 lịch sử bảo trì gần nhất.
 - Phân biệt mã không hợp lệ, không tìm thấy tài sản, lỗi mạng/máy chủ. QR JSON có UUID khác với tài sản trên backend sẽ bị từ chối. Token hết hạn sẽ đưa về đăng nhập.
 
-Phần mobile tuần 3 đã chuyển sang API thật của SV03 (backend từ develop `63665f2`; nhánh SV05 đã gộp develop `96fb8bd` ngày 15/11/2026). Máy hiện tại đã sao lưu và cập nhật database thử nghiệm `smart_cmms_mobile_dev` bằng ba migration có sẵn của SV03. Tuần 4 bổ sung SQLite và hàng đợi PENDING trên điện thoại; gửi Sync API thật và kiểm thử iOS còn là phần việc tiếp theo.
+Phần mobile tuần 3 dùng Work Order API thật. Ngày 29/11/2026 đã lấy develop `847a63c`, có Sync API SV03 từ `9c1581b`, và nối hàng đợi SQLite với API thật. App tự đồng bộ khi mở/có mạng lại/trở lại foreground; có nút Đồng bộ ngay, giữ nguyên UUID khi thử lại và xử lý xung đột bằng xác nhận lấy dữ liệu máy chủ. iOS và điện thoại thật vẫn cần kiểm thử.
 
 ### Tuần 3 — công việc và vật tư qua API thật
 
@@ -85,25 +85,21 @@ Phần mobile tuần 3 đã chuyển sang API thật của SV03 (backend từ de
 
 Đăng nhập lần đầu cần backend thật. Bản Android/iOS có lưu phiên đã xác thực còn hạn để khôi phục offline, QR dùng cache của thiết bị đã tra cứu. Work Order API trên mobile lưu bản nháp bằng SQLite; Work Order mẫu và bản web vẫn giữ bản nháp trong bộ nhớ. Chi tiết endpoint/payload trong [hợp đồng API hiện tại](docs/work_order_api_contract.md). iOS chưa được build/kiểm thử.
 
-Đã kiểm tra: `flutter analyze` không có vấn đề; **81 Flutter tests đạt**; **45 backend tests có sẵn của SV03 đạt** (gồm PostgreSQL trong schema test riêng); **6 nhóm kiểm tra API thật đạt**, gồm chống trừ kho lặp, chặn PENDING và vòng sửa lại/nghiệm thu. API my-tasks và parts đều trả 200. Báo cáo `build/verification/work-orders-live-api-report.json` và `work-orders-api-readiness.json` được sinh lại tại máy, không chứa mật khẩu/token.
+Kết quả đợt tuần 3 trước khi cập nhật backend ngày 28/11: `flutter analyze` không có vấn đề; **81 Flutter tests đạt**; **45 backend tests có sẵn của SV03 đạt** (gồm PostgreSQL trong schema test riêng); **6 nhóm kiểm tra API thật đạt**, gồm chống trừ kho lặp, chặn PENDING và vòng sửa lại/nghiệm thu. API my-tasks và parts đều trả 200. Báo cáo `build/verification/work-orders-live-api-report.json` và `work-orders-api-readiness.json` không chứa mật khẩu/token. Các kết quả API/Android này chưa được chạy lại với backend mới.
 
 Ngày 15/11/2026, **7 bước chạy APK API thật trên Android 11/API 30 đạt**: lọc công việc, bắt đầu, gửi vật tư, chặn hoàn thành khi chờ duyệt, cập nhật sau khi Admin duyệt, hoàn thành và mở lại tiến trình. Báo cáo/nguyên nhân/cách xử lý đã lưu trên backend, tồn kho chỉ trừ một lần. `build/verification/work-orders-android-report.json` ghi `status: passed`, `mode: live-api` và SHA-256 trùng APK đã cài; đây là kết quả bản API thật, độc lập với bản mẫu cũ.
 
-Với database cũ, dừng backend trước khi áp dụng migration; giữ PostgreSQL chạy. Tại thư mục gốc:
+Database riêng trên máy đã sao lưu và nâng cấp ngày 29/11. Với database mobile cũ trên máy khác: dừng backend, giữ PostgreSQL chạy, dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost, giữ backup trước khi chạy migration nhóm và không phát lại migration cũ nếu enum đã chuẩn hóa. Thứ tự: Work Order → schema/lịch sử → PM → chuẩn hóa enum/role → Sync/Reports/Notifications. Xem [migration của nhóm](../backend/src/database/migrations/README.md).
 
-```powershell
-# Chỉ dùng cho database smart_cmms_mobile_dev trên localhost.
-# Database máy này đã migration; lệnh prepare chỉ cần khi thiết lập/cập nhật DB thử.
-node mobile/tool/prepare_week3_backend.mjs
-```
+`prepare_week3_backend.mjs` là công cụ của đợt tuần 3, chỉ áp dụng ba migration Work Order cho database `smart_cmms_mobile_dev` trên localhost. Công cụ này **không nâng cấp đầy đủ database cho backend mới**; không dùng lại sau khi chuẩn hóa enum/role.
 
-Sau đó build/khởi động backend như hướng dẫn bên dưới, rồi tạo fixture và kiểm tra API:
+Sau khi database đã nâng cấp đúng thứ tự, build/khởi động backend như hướng dẫn bên dưới, rồi tạo fixture và kiểm tra API tại thư mục gốc:
 
 ```powershell
 node mobile/tool/verify_work_orders_api.mjs
 ```
 
-`prepare_week3_backend.mjs` giữ bản sao lưu trước khi áp dụng migration; báo cáo/backup ở `build/verification/`. `verify_work_orders_api.mjs` tạo phụ tùng thử riêng và các công việc [SV05 DEMO ...] đã giao cho mobile_tech. Dữ liệu có ghi xuống database thử và có kiểm tra xuất kho; không chạy trên database dùng chung/sản xuất.
+`verify_work_orders_api.mjs` tạo phụ tùng thử riêng và các công việc [SV05 DEMO ...] đã giao cho mobile_tech. Dữ liệu có ghi xuống database thử và có kiểm tra xuất kho; chỉ dùng database mobile riêng. Báo cáo/backup cũ nằm ở `build/verification/`.
 
 Đóng gói tại `mobile/`, trước khi mở giả lập nếu máy thiếu RAM:
 
@@ -247,10 +243,14 @@ APK debug nằm ở `build/app/outputs/flutter-apk/app-debug.apk`. Unit/widget t
 
 ---
 
-## Tuần 4: kiểm tra và lộ trình tiếp theo
+## Tuần 4–5: offline và đồng bộ thật
 
 Đợt tuần 4: `flutter analyze` không có vấn đề, **117 kiểm thử Flutter đạt**, APK debug build thành công. Ngày 18/11/2026, **6 bước Android offline đạt** trên API 30: giữ cache/phiên còn hạn, thao tác chờ, bản nháp và UUID qua đóng/mở app; đối chiếu SQLite và backend sau khi có mạng lại. Tồn kho giữ 16 → 16, công việc server vẫn ASSIGNED. Báo cáo `build/verification/offline-android-report.json` ghi `status: passed` và SHA-256 khớp APK đã cài. Các số 28/51/81 ở các phần trên là kết quả từng đợt tuần 1–3.
-Work Order đã tích hợp API SV03. SQLite, bản nháp bền vững và hàng đợi PENDING đã triển khai ở tuần 4. Phần gửi đồng bộ thật vẫn chờ hợp đồng Sync API; chưa nghiệm thu đồng bộ hai chiều.
+Ngày 29/11 đã nối Sync API thật. Kết quả mới được ghi trong `build/verification/nov29-*`, `sync-live-report.json` và `sync-android-report.json`; các kết quả ngày 18/11 ở trên thuộc bản chỉ lưu offline trước đó.
+
+Kiểm tra ngày 29/11: analyzer không có vấn đề; **133 kiểm thử unit/widget đạt** và **6 kịch bản repository Flutter + SQLite + Sync API thật đạt**. Kiểm thử API thật cần opt-in, không chạy khi dùng `flutter test` mặc định.
+
+APK debug mới đã build; **5 bước Android 11/API 30 đạt** cho mất mạng, giữ UUID sau khởi động lại, đồng bộ tự động/thủ công và xác nhận phục hồi xung đột. Báo cáo `sync-android-report.json` khớp SHA-256 APK; giữ đủ 5 UUID cũ và thêm 2 thao tác thử. Chi tiết tiếp tục bước phục hồi và ảnh minh chứng trong [tiến độ SV05](docs/SV05_TIEN_DO.md).
 
 1. **Đã có phần lưu trên máy (tuần 4):**
    - Luồng online đã gọi `GET /api/v1/assets/inspect/:code` và hiển thị thông tin/lịch sử.
@@ -260,13 +260,13 @@ Work Order đã tích hợp API SV03. SQLite, bản nháp bền vững và hàng
    - Đã dùng hợp đồng SV03 trong `docs/work_order_api_contract.md`; tiếp tục kiểm tra khi backend thay đổi.
    - Chạy bản mặc định với dữ liệu được giao thật; kiểm tra JWT/ownership, đồng thời thay đổi phân công/trạng thái/tồn kho, chống xuất kho lặp và rollback.
    - Chụp ảnh đính kèm là phần mở rộng nếu nhóm thống nhất, chưa có trong luồng tuần 3 hiện tại.
-3. **Còn lại: nối Sync API và nghiệm thu offline tuần 4–5:**
-   - Chốt DTO/kết quả từng thao tác, chống trùng UUID, thứ tự/phụ thuộc và quy tắc xung đột với SV03. Định dạng nội bộ hiện tại chưa phải DTO đã thống nhất.
-   - Sau đó triển khai gửi `POST /api/v1/sync/batch`, tự động/thủ công, retry có kiểm soát và nhận SYNCED/CONFLICT/FAILED.
-   - Hiện tại app chỉ lưu PENDING, hiển thị rõ Chờ đồng bộ, không trừ kho cục bộ và không phát lại qua API ghi cũ khi có mạng.
+3. **Đã nối Sync API tuần 4–5:**
+   - Dùng DTO SV03: UUID, thời điểm UTC, phiên bản `syncSequence` và liên kết `dependsOn`. Payload/thời điểm/phiên bản được lưu cố định trước HTTP, gửi lại đúng UUID khi mất phản hồi.
+   - Gửi `POST /api/v1/sync/batch` lần lượt từng thao tác, tự động/thủ công, nhận SYNCED/CONFLICT/FAILED. Backoff lỗi tạm thời 15–300 giây, kiểm tra mỗi 30 giây khi app mở; công việc độc lập tiếp tục dù một công việc bị lỗi.
+   - Xung đột chặn ghi tiếp. Người dùng xác nhận lấy phiên bản máy chủ; giữ lịch sử/nội dung cũ để tham khảo. Thao tác từ bản cũ thiếu phiên bản không bị tự đoán và gửi lên. Sau thành công, thay cache bằng dữ liệu máy chủ và bỏ projection đã gửi.
    - Thao tác đã gửi online nhưng chưa rõ kết quả không được tự chuyển thành operation mới. Đọc cache không thể mở khóa gửi tiếp.
    - Cần nghiệm thu trên điện thoại thật và iOS/macOS. Xem [hướng dẫn demo](HUONG_DAN_DEMO.md) cho ca ngắt mạng và mở lại app.
 
 Các test offline dùng SQLite thật trên Windows qua dev dependency [sqflite_common_ffi](https://pub.dev/packages/sqflite_common_ffi); ứng dụng Android/iOS dùng plugin sqflite. Database `smart_cmms_offline_v1.db` nằm trong vùng riêng của app và được loại khỏi backup/transfer Android.
 
-Kịch bản Android tuần 4 tại thư mục gốc: `node mobile/tool/verify_android_offline.mjs`. Chỉ chạy trên giả lập dự án, database riêng và fixture SV05 mới. Script tạm tắt Wi-Fi/mobile data của giả lập rồi luôn thử bật lại; không tắt mạng của máy Windows. Báo cáo/ảnh ở `mobile/build/verification/offline-*`.
+Kiểm tra tự động mới: chạy `node mobile/tool/prepare_sync_fixture.mjs` tại gốc, sau đó trong `mobile/` chạy `flutter test test/work_order_sync_live_test.dart --dart-define=MOBILE_LIVE_SYNC=true`. Để kiểm tra APK trên giả lập, tại gốc chạy `node mobile/tool/verify_android_sync.mjs`. Mỗi lượt cần fixture mới. Script chỉ tắt mạng giả lập và bật lại khi xong; giữ lịch sử hàng đợi đã có. `verify_android_offline.mjs` là kịch bản cũ trước Sync API, không dùng để nghiệm thu bản mới.

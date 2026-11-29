@@ -1,10 +1,25 @@
-# SV05 — Tiến độ mobile tuần 1–4
+# SV05 — Tiến độ mobile tuần 1–5
 
-**Cập nhật:** 18/11/2026. **Nhánh:** `feat/sv05-mobile-app`.
+**Cập nhật:** 29/11/2026. **Nhánh:** `feat/sv05-mobile-app`.
+
+## Tuần 4–5 — đã nối Sync API thật
+
+- Đã lấy develop `847a63c`, gồm Sync API của SV03 tại `9c1581b`; chỉ sửa phần mobile, dùng nguyên backend của nhóm.
+- Gửi `POST /api/v1/sync/batch` bằng JWT TECHNICIAN. Lưu nguyên request trước khi gửi; mọi lần thử lại dùng cùng UUID, payload, thời điểm và phiên bản, kể cả sau khi app đóng.
+- Đọc/lưu `syncSequence` từ chi tiết công việc, dùng `expectedSequence` cho thao tác đầu và `dependsOn` cho các thao tác sau. Ánh xạ hủy vật tư offline bằng UUID thao tác tạo yêu cầu.
+- Tự đồng bộ khi vào phiên, có mạng lại, trở lại app; kiểm tra lại mỗi 30 giây khi app mở. Lỗi tạm thời dùng backoff 15–300 giây; nút Đồng bộ ngay cho phép thử lại chủ động.
+- Hàng đợi hiển thị PENDING/SYNCED/CONFLICT/FAILED và nội dung báo cáo. Xung đột chặn ghi tiếp; người dùng xác nhận lấy dữ liệu máy chủ, lưu lịch sử cũ để tham khảo. Thao tác chưa rõ kết quả phải gửi lại cùng UUID trước khi được xử lý xung đột.
+- SQLite nâng schema 1 → 2 tại chỗ, giữ cache, bản nháp và UUID cũ. Các thao tác cũ thiếu phiên bản được báo cần kiểm tra, không tự đoán phiên bản để gửi.
+- Đã sao lưu và nâng cấp database riêng bằng migration có sẵn của nhóm. Backend build thành công. Kết quả kiểm thử hiện tại và Android ghi ở các báo cáo `nov29-*`, `sync-live-report.json`, `sync-android-report.json` trong `build/verification/`.
+- Xác minh ngày 29/11: `flutter analyze` không có vấn đề; **133 kiểm thử unit/widget đạt**, một bộ API thật được bỏ qua trong lượt mặc định và chạy riêng bằng opt-in; **6 kịch bản Flutter + SQLite + API thật đạt**, gồm đổi người phụ trách, xung đột phiên bản, vật tư và mất phản hồi sau khi server đã ghi.
+- APK debug mới đã build thành công; file `build/app/outputs/flutter-apk/app-debug.apk`. iOS và điện thoại thật còn chờ thiết bị/môi trường phù hợp.
+- **5 bước Android 11/API 30 đạt**: nâng cấp APK/SQLite có dữ liệu cũ → thao tác offline giữ UUID qua tắt/mở app → tự gửi khi có mạng và bấm lại không ghi trùng → nhận xung đột phiên bản → xác nhận lấy dữ liệu máy chủ, giữ lịch sử cũ. Báo cáo `sync-android-report.json` ghi `status: passed`, khớp SHA-256 APK mới, giữ đủ 5 UUID có sẵn và thêm 2 thao tác thử (tổng 7). Bước phục hồi được tiếp tục cùng APK/UUID sau khi sửa bộ chọn accessibility trong kịch bản; `resumedRecovery: true`. Ảnh: `sync-offline-restored-android.png`, `sync-success-android.png`, `sync-conflict-android.png`, `sync-reconciled-android.png`.
+
+Các phần dưới ghi lại các đợt tuần 1–4 trước khi có Sync API.
 
 ## Đã hoàn thành
 
-- Đã lấy và gộp develop `96fb8bd` vào nhánh SV05 ở máy, dùng backend Work Order của SV03 từ `63665f2`. Không tự sửa mã backend.
+- Đã lấy develop `8957711` về nhánh SV05 ngày 28/11/2026. Luồng Work Order được tích hợp từ đợt tuần 3; lượt này chỉ cập nhật source của nhóm và tài liệu mobile.
 - Flutter chia presentation/domain/data; đăng nhập TECHNICIAN, lưu token an toàn, khôi phục phiên và đăng xuất.
 - Camera QR/nhập mã thủ công; tra cứu thông tin và lịch sử thiết bị bằng API thật.
 - Work Order thật: danh sách/lọc 4 ưu tiên/phân trang, chi tiết, bắt đầu, tạm dừng có lý do, tiếp tục và nhận công việc Cần sửa lại.
@@ -40,12 +55,21 @@
 - Khi ghi yêu cầu offline, xóa phần vật tư đã gửi khỏi bản nháp trong cùng transaction với hàng đợi; giữ nguyên báo cáo. Khi gửi POST online, ghi cờ cần kiểm tra trước khi gọi API, chống tạo trùng nếu app tắt giữa chừng.
 - Đã sửa lỗi mất focus khi dòng thông báo tự lưu xuất hiện; kiểm thử giữ focus và nhập tiếp sau ký tự đầu tiên đã đạt.
 
+## Cập nhật source ngày 28/11/2026
+
+- Đã lấy `develop` tại `8957711` về nhánh SV05 bằng fast-forward. Source mới có cập nhật SV02 về bảo mật/lịch sử tài sản, SV03 về lịch bảo dưỡng, SV04 về dashboard và SV06 về kiểm thử. Commit mobile tuần 4 `37245c8` đã được nhóm gộp vào develop.
+- Đã đối chiếu API Work Order và quyền đọc của TECHNICIAN: các payload mobile đang dùng vẫn được hỗ trợ; các trường hủy/hoãn lịch PM mới là tùy chọn, không cần thêm vào thao tác bắt đầu/tạm dừng/hoàn thành của mobile.
+- `flutter analyze` không có vấn đề; chạy lại đủ **117 kiểm thử mobile đạt** sau khi cập nhật source. Các kết quả Android/API thật ngày 15–18/11 ở trên là kết quả của đợt trước, chưa phải nghiệm thu với backend ngày 28/11.
+- Đã cài thêm thư viện theo source mới và `npm run build:backend` thành công. Không sửa dependency manifest hoặc lockfile của nhóm; chưa khởi động backend mới để kiểm thử API trên database.
+- Đã kiểm tra cả develop `8957711` và nhánh SV03 `b27e2af`: Sync vẫn chỉ có README, chưa có controller/service/DTO/module cho `POST /api/v1/sync/batch`. Theo phạm vi đã thống nhất, SV05 chỉ làm mobile và chờ API SV03; chưa thể chốt nghiệm thu đồng bộ thật tuần 4–5.
+- Chưa áp dụng thêm migration hoặc chạy seed lên database trong lượt cập nhật này. Trước khi chạy backend mới với database cũ, cần sao lưu và áp dụng migration nhóm theo thứ tự: Work Order 13/11 (nếu thiếu) → lịch sử/schema 15/11 → PM 23/11 → chuẩn hóa enum/role 23/11. Không chạy lại các migration cũ sau bước chuẩn hóa.
+
 ## Database và giới hạn
 
-- Đã kiểm tra GitHub `develop` ngày 18/11/2026 tại `b6af603`: thư mục Sync mới có README, chưa có API batch thực thi. Phần bàn giao này hoàn thành lưu trữ/hàng đợi cục bộ; thao tác vẫn PENDING cho tới khi tích hợp Sync API.
+- Ngày 29/11 đã có Sync API thật; giới hạn chờ API của đợt 28/11 đã được xử lý.
 - Đã sao lưu `smart_cmms_mobile_dev` trước khi áp dụng 3 migration SV03: status history → material requests → completion. Backup/báo cáo nằm trong `mobile/build/verification/`, được Git bỏ qua.
 - Các thử nghiệm ghi dữ liệu có nhãn SV05 vào database riêng; có giao dịch xuất kho thử qua API. Không chạy trên database dùng chung/sản xuất.
-- SQLite, bản nháp bền vững và hàng đợi UUID đã triển khai cho Work Order API trên mobile. Gửi Sync API, nhận SYNCED/CONFLICT/FAILED và thử lại có kiểm soát còn chờ hợp đồng/API SV03. Chưa nghiệm thu đồng bộ hai chiều tuần 4–5.
+- App cần đang mở hoặc trở lại foreground để đồng bộ; chưa chạy dịch vụ nền khi Android/iOS đã tắt app. Đăng nhập lần đầu và làm mới phiên hết hạn cần mạng. Không giải quyết xung đột bằng cách ghi đè tự động.
 - iOS mới có cấu hình, **chưa build/kiểm thử trên macOS**; chưa kiểm thử điện thoại thật.
 - `.env`, mật khẩu/token, APK, ảnh, backup và báo cáo build không đưa vào Git.
 
