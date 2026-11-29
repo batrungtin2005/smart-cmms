@@ -1,6 +1,6 @@
 # Lịch bảo dưỡng PM — backend và bàn giao
 
-Phụ trách: **SV03**. Cập nhật: **23/11/2026**. Module đã triển khai; giao diện Web/Mobile cần tích hợp API. Đây là README duy nhất được cập nhật cho đợt làm PM này, gồm cả thay đổi ở các folder liên quan.
+Phụ trách: **SV03**. Cập nhật: **29/11/2026**. Module đã triển khai; giao diện Web/Mobile cần tích hợp API. Đây là README duy nhất được cập nhật cho đợt làm PM và phần còn lại SV03, gồm cả thay đổi ở các folder liên quan.
 
 ## 1. Nghiệp vụ đã triển khai
 
@@ -171,4 +171,154 @@ Chưa bao gồm: Web/Mobile UI, IoT thật, lưu file gốc, reset đồng hồ,
 | SV05 — Mobile | Nhận/xử lý phiếu PM; hiển thị lịch/số đo liên quan theo quyền; nhập giờ sau hoàn thành cho nghiệm thu; giữ luồng vật tư và sửa lại | Tích hợp WO/readings, không cần import Excel trên mobile |
 | SV06 — QA/DevOps | Chạy migration trên staging/backup; test ba kiểu end-to-end, retry/restart/nhiều instance; kiểm tra giới hạn file và tải; đưa PostgreSQL tests vào CI | Test report/Postman, demo và hướng dẫn triển khai |
 
-SV03 bàn giao module/API/migration/test này; phối hợp sửa lỗi tích hợp và thống nhất giới hạn 15 phút khi nghiệp vụ thực tế cần đổi. MTTR/MTBF và Sync API là phần công việc riêng, không được coi là đã hoàn tất bởi module lịch bảo dưỡng.
+SV03 bàn giao module/API/migration/test này; phối hợp sửa lỗi tích hợp và thống nhất giới hạn 15 phút khi nghiệp vụ thực tế cần đổi. MTTR/MTBF, Sync API và thông báo quá hạn đã được triển khai trong đợt bổ sung, chi tiết bàn giao ở các phần dưới.
+
+
+## Phần còn lại SV03 — bàn giao 28/11/2026
+
+Theo yêu cầu, tài liệu đợt này tập trung trong README schedules. Các README mô tả kế hoạch trước đây ở reports/sync không phải báo cáo tiến độ mới.
+
+# Sync offline — SV03
+
+Đã triển khai `SyncModule`, entity `SyncOperation`, `POST /api/v1/sync/batch`. JWT và TECHNICIAN bắt buộc. Prefix API `/api/v1`; response có wrapper `data` chung. Không cần seed demo để module chạy.
+
+## Hợp đồng gửi cho SV05
+
+`GET /work-orders/:id` trả `syncSequence` (số thứ tự lịch sử trạng thái mới nhất). Mobile phải lưu trường này cùng cache và snapshot khi bắt đầu chuỗi offline. `baseStatus`/`baseFetchedAt` hiện có trên Mobile không thay thế phiên bản này.
+
+```json
+{
+  "operations": [
+    {
+      "operationUuid": "<UUID cố định của thao tác>",
+      "targetId": "<UUID Work Order>",
+      "type": "START_WORK_ORDER",
+      "occurredAt": "2026-11-28T08:00:00+07:00",
+      "expectedSequence": 2,
+      "payload": {}
+    },
+    {
+      "operationUuid": "<UUID thao tác hoàn thành>",
+      "targetId": "<cùng UUID Work Order>",
+      "type": "COMPLETE_WORK_ORDER",
+      "occurredAt": "2026-11-28T10:00:00+07:00",
+      "dependsOn": "<UUID thao tác bắt đầu>",
+      "payload": { "rootCause": "PM", "solution": "Đã bảo dưỡng", "completionNotes": "Đã kiểm tra" }
+    }
+  ]
+}
+```
+
+UUID trong ví dụ là placeholder, phải thay bằng UUID hợp lệ. Tối đa 50 operations. Thứ tự mảng là thứ tự xử lý. Dependency có thể nằm trước trong cùng batch hoặc đã SYNCED trong batch trước; phải cùng người dùng và Work Order. `dependsOn` lấy sequence từ kết quả trước, ưu tiên hơn `expectedSequence`. Thao tác đầu phải có expectedSequence từ server.
+
+| type | payload |
+| --- | --- |
+| START_WORK_ORDER | `{}`; từ ASSIGNED hoặc REWORK_REQUIRED |
+| RESUME_WORK_ORDER | `{}`; từ ON_HOLD |
+| PAUSE_WORK_ORDER | `{ "reason": "..." }` |
+| COMPLETE_WORK_ORDER | rootCause, solution, completionNotes tùy chọn; như API hoàn thành online |
+| REQUEST_MATERIALS | `{ "items": [{ "partId": "UUID", "quantity": 1 }], "notes": "..." }` |
+| CANCEL_MATERIAL_REQUEST | reason và một trong requestId (UUID server), requestOperationUuid (UUID operation REQUEST_MATERIALS đã SYNCED) |
+
+`targetId` luôn là UUID Work Order, cả thao tác vật tư. Khi gửi payload từ hàng đợi Mobile hiện có, chỉ gửi các trường trong bảng; bỏ metadata cục bộ như workOrderCode, baseStatus, baseFetchedAt, localRequestId, fromStatus, localRequest. Chuyển dependsOn lên envelope. Dùng mapping requestOperationUuid → data.requestId để gắn yêu cầu vật tư đã tạo trên server. Hàng đợi cũ không có syncSequence cần đối soát trước, không gán phiên bản mới nhất rồi tự phát lại thao tác cũ.
+
+KTV chỉ gửi yêu cầu/cancel yêu cầu của mình. Không có operation xuất kho/duyệt kho, nghiệm thu hoặc phân công. Xuất kho chỉ qua API duyệt của thủ kho, giữ kiểm tra tồn kho/transaction hiện có.
+
+## Kết quả và retry
+
+HTTP 200 chứa `data.results`, mỗi phần có operationUuid, status, retryable; thành công thêm targetId, sequence, data; replay thêm replayed=true. HTTP 200 không có nghĩa cả batch thành công. JWT/schema envelope sai trả 401/403/400 cho request.
+
+- SYNCED: lưu kết quả và thay đổi nghiệp vụ cùng một transaction. UUID và payload gửi lại trả kết quả cũ; không đổi trạng thái/tạo yêu cầu lần hai.
+- CONFLICT: stale sequence, đổi người phụ trách, trạng thái không cho phép, timestamp không đúng hoặc UUID tái sử dụng với nội dung/người dùng khác. Không tự ghi đè server. Hiển thị để người dùng đối soát; thay đổi ý định sau đối soát dùng UUID mới.
+- FAILED + retryable=false: lỗi payload/nghiệp vụ. Sửa rồi tạo operation mới, không tái sử dụng UUID đã có receipt.
+- FAILED + retryable=true + DEPENDENCY_PENDING: gửi dependency trước rồi retry cùng operation. Chưa có receipt.
+- FAILED + retryable=true + TEMPORARY_FAILURE: lỗi DB/transaction. Retry cùng UUID và payload với backoff. Server rollback cả action và receipt.
+- Preflight dependency sai/chưa đạt và UUID collision không ghi receipt mới. Không đánh dấu các kết quả đó đã đồng bộ.
+
+Không dùng transaction bao toàn bộ batch: thao tác hợp lệ độc lập vẫn có thể thành công khi thao tác khác thất bại. Chain bị chặn nếu dependency thất bại. Batch gửi một phần thành công được gửi lại nguyên vẹn mà không tạo bản sao.
+
+UUID unique ở DB + khóa advisory transaction dùng chung với Work Order/PM chống race nhiều instance. Savepoint rollback lỗi nghiệp vụ trước khi ghi receipt FAILED/CONFLICT. Service Work Order/vật tư tái sử dụng EntityManager của Sync, không mở transaction riêng hoặc commit ngoài receipt. Cache được invalidated sau batch.
+
+## Thời gian offline
+
+occurredAt là thời gian KTV khai báo, phải có timezone, không ở tương lai, không trước sự kiện trạng thái hiện tại/dependency. Bắt đầu/tạm dừng/hoàn thành dùng thời gian này để tính giờ sửa thực tế (trừ thời gian tạm dừng), không lấy thời điểm upload làm thời gian sửa. Receipt lưu client_created_at riêng với processed_at/created_at của server. Đây là dữ liệu người dùng khai báo, không chứng minh thiết bị thực sự làm việc ở thời điểm đó; quản lý nghiệm thu như luồng online.
+
+## Kiểm thử và bàn giao
+
+`sv03.integration.spec.ts`: HTTP/JWT/ownership, concurrent duplicate/replay, UUID collision, dependency, timestamp, rollback action khi insert receipt lỗi, pending request không trừ kho, stale/reassigned work. Tests dùng schema PostgreSQL riêng rồi dọn.
+
+SV05: nối transport thực sự vào hàng đợi, giữ UUID qua restart/retry, lưu syncSequence, xử lý mapping requestId và CONFLICT, kiểm tra mất mạng rồi đồng bộ lại trên máy thật. SV06: kiểm thử nhiều backend/process, gián đoạn mạng khi server vừa commit, không cho client tự phát lại qua API ghi cũ. Module này chưa sửa UI Mobile và không gửi thông báo bên ngoài ứng dụng.
+
+
+# Reports & KPI — SV03
+
+Đã triển khai `ReportsModule`, chỉ ADMIN/MAINTENANCE_MANAGER, JWT. Prefix `/api/v1`, response được bọc trong `data`.
+
+## API
+
+- `GET /reports/dashboard`: trạng thái máy hiện tại, phân bố trạng thái/ưu tiên WO, top 5 máy hỏng và top 5 vật tư thực sự được xuất qua yêu cầu đã duyệt.
+- `GET /reports/kpi/mttr-mtbf`: KPI từng máy có phân trang, tổng hợp toàn bộ tập máy đã lọc; không lấy trung bình của các tỷ số từng máy.
+- Query: assetId hoặc locationId (đúng vị trí, chưa gồm vị trí con); from/to cùng có hoặc cùng bỏ. `from` bao gồm, `to` không bao gồm, định dạng YYYY-MM-DD, múi giờ Asia/Ho_Chi_Minh, tối đa 366 ngày. Ví dụ tháng 11: from=2026-11-01&to=2026-12-01. Bỏ ngày để xem lifetime.
+- KPI page=1, limit=20, tối đa 100. Summary áp dụng toàn bộ tập đã lọc, không chỉ trang đang xem. Không có máy thì items=[], total=0.
+
+## Quy tắc chỉ số
+
+Dữ liệu từ `asset_maintenance_history.is_failure_counted=true`, được Work Order ghi khi nghiệm thu ACCEPT. Sửa lại chưa tạo thêm lần hỏng; PREVENTIVE/INSPECTION không tính vào mẫu số. Luồng History độc lập của SV02 vẫn là nguồn lịch sử nếu được ghi hợp lệ.
+
+- MTTR = tổng actual_repair_time_hours / số lần hỏng đã ghi nhận. Thời gian sửa Work Order đã trừ ON_HOLD và chờ nghiệm thu khi sửa lại; khác downtime.
+- MTBF = giờ vận hành đo được / số lần hỏng. Lifetime dùng operating_hours hiện tại. Báo cáo kỳ dùng chênh lệch hai số đọc OPERATING_HOURS đúng thời điểm đầu và cuối kỳ, bản is_current_version=true. Không dùng đồng hồ hiện tại cho mọi tháng hoặc tự nội suy.
+- Nếu thiếu một trong hai số đọc biên kỳ, operatingHours/mtbfHours/availabilityPercentage=null, quality=MISSING_METER_BOUNDARIES. MTTR vẫn tính nếu có lịch sử sửa.
+- Nếu không có lần hỏng: MTTR/MTBF/availability=null, quality=NO_FAILURES; không báo máy đã có một khoảng MTBF đo được. Nếu đủ dữ liệu và có lần hỏng: quality=CALCULATED.
+- Availability = MTBF/(MTBF+MTTR)*100, là tỷ lệ suy từ chỉ số, không phải số đo uptime/OEE trực tiếp.
+- Summary cộng tử số/mẫu số rồi chia; nếu một máy thiếu mốc giờ thì MTBF tổng=null và có missingMeterAssets. Không âm thầm bỏ máy thiếu dữ liệu.
+- Kỳ chọn theo breakdown_time, fallback created_at cho lịch sử cũ thiếu ngày hỏng. Chỉ tính các ca đã ghi lịch sử đến thời điểm query. Nghiệm thu trễ có thể làm thay đổi báo cáo kỳ quá khứ.
+
+Dashboard: biểu đồ máy là snapshot hiện tại; WO lọc theo created_at; hỏng theo breakdown_time; vật tư theo thời điểm duyệt resolved_at. Mỗi phản hồi có basis để client ghi chú. Vật tư seed chỉ ghi work_order_parts mà không có chứng từ xuất kho không được tính tiêu hao thật.
+
+## Thống nhất với History và cache
+
+`reliability.ts` dùng chung cho API Reports và hai API metrics của History. Khi nghiệm thu hoặc nhập/đính chính giờ vận hành, `refreshReliabilityCache` cập nhật lại KPI cache trên Asset. Các cột cache cũ là numeric NOT NULL nên lưu 0 khi chưa có lần hỏng; không dùng cache đó để hiển thị số 0 như MTBF đã đo. API metrics trả null + quality. SV04/SV05 cần hỗ trợ null (hiển thị “Chưa đủ dữ liệu”).
+
+Không dùng bảng kpi_snapshots làm nguồn chính: schema snapshot cũ bắt buộc numeric không thể biểu diễn thiếu dữ liệu. Báo cáo hiện tính trực tiếp từ DB, có phân trang/index; tránh snapshot lỗi thời sau đính chính. Các mốc biên phải được đo thực tế; không nhập số giả chỉ để biểu đồ có giá trị.
+
+## Bàn giao và kiểm thử
+
+SV04: nối Dashboard/Reports vào API, hiển thị phạm vi ngày, đơn vị giờ và quality, phân biệt snapshot với dữ liệu kỳ; muốn biểu đồ nhiều tháng thì gọi theo từng khoảng tháng. SV02: dùng helper tính KPI chung khi thêm nguồn lịch sử khác. SV06: fixture 300 máy/1000 WO, so số tổng với SQL, kiểm tra tháng không hỏng/thiếu mốc/reset đồng hồ.
+
+Test `reliability.spec.ts` và `sync/sv03.integration.spec.ts`: tỷ số tổng, chưa hỏng, thiếu đồng hồ, kỳ khác lifetime, PM bị loại, cache sau nhập giờ, RBAC, ngày sai, phân trang, dashboard 1000 WO/300 máy. Không có cam kết SLA từ một phép đo local; cần đo staging và nhiều người dùng.
+
+
+# Thông báo quá hạn — SV03
+
+`NotificationsModule` tạo inbox trong DB, không gửi email/push/SMS. Cron mỗi phút ở giây 15, timezone Asia/Ho_Chi_Minh. `NOTIFICATIONS_CRON_ENABLED=false` tắt cron này độc lập với PM_CRON_ENABLED.
+
+- WORK_ORDER_OVERDUE: scheduled_end_date trước hôm nay, trạng thái chưa CLOSED/CANCELLED. COMPLETED chờ nghiệm thu vẫn chưa giải quyết xong.
+- SCHEDULE_OVERDUE: lịch TIME_BASED đang bật, máy còn hoạt động/chưa DECOMMISSIONED, next_due_date trước hôm nay. Lịch giờ/tình trạng không suy ra “quá hạn theo ngày” khi không có deadline ngày.
+- ADMIN/MAINTENANCE_MANAGER đang hoạt động nhận cả hai; KTV đang được giao phiếu nhận cảnh báo phiếu của mình. Tài khoản hệ thống bị khóa không nhận.
+- Khóa duy nhất user_id + dedup_key chống tạo lại mỗi phút/nhiều instance. Khóa chứa deadline, và cycle với lịch PM. Khi không còn đủ điều kiện (đã giải quyết/tắt/đổi người nhận), resolved_at được ghi; lịch sử vẫn giữ. Đọc thông báo không đóng phiếu hay tắt lịch.
+
+API JWT: `GET /api/v1/notifications?page=1&limit=20` (tối đa 100), trả items/unread/meta; `PATCH /api/v1/notifications/:id/read` đánh dấu đọc, gọi lặp được. Chỉ đọc/sửa thông báo của tài khoản JWT, không cho truyền userId người khác. Các trường items dùng tên SQL snake_case. unread chỉ đếm chưa đọc và chưa resolved.
+
+Database cũ cần migration `20261128_sv03_sync_reports_notifications.sql`, có dedup_key, resolved_at và index. SQL khởi tạo mới đã gồm thay đổi.
+
+SV04/SV05: làm biểu tượng inbox, badge unread, link ref_table/ref_id, hiển thị đã giải quyết. SV06: kiểm tra ngày Việt Nam, chạy nhiều instance, cron lặp, quyền đọc, đóng phiếu/tắt lịch. Chưa tích hợp UI/push ngoài app.
+
+
+### Migration, code liên quan và CI
+
+- Database cũ chạy `backend/src/database/migrations/20261128_sv03_sync_reports_notifications.sql` sau migration PM và chuẩn hóa enum. Chỉ thêm dedup_key/resolved_at và index; không nạp demo, không xóa dữ liệu. SQL khởi tạo đã cập nhật.
+- AppModule đăng ký SyncModule, ReportsModule, NotificationsModule; mặc định DB_SYNCHRONIZE=false.
+- Work Order trả syncSequence; các service nhận EntityManager nội bộ khi gọi từ Sync để action và receipt cùng transaction. Thời gian offline được Sync kiểm tra rồi truyền vào service, không mở trường này trên HTTP DTO online.
+- History và Reports dùng chung reliability.ts; nhập/đính chính giờ và nghiệm thu cập nhật KPI cache cùng transaction. Hai API metrics History trả null + quality khi chưa có lần hỏng.
+- CI backend thêm PostgreSQL 16 service và RUN_POSTGRES_TESTS=1; chạy integration tests riêng schema và verify-schema.cjs sau build. SV06 kiểm tra kết quả pipeline sau push; chưa chạy GitHub Actions trong lượt này.
+
+
+Bổ sung thống nhất KPI: API inspect/history của Asset cũng dùng helper reliability; sự kiện History độc lập cập nhật cache cùng transaction khóa máy. Giá trị chưa đủ dữ liệu trả null, nên Mobile/Web cần xử lý null khi hiển thị.
+
+### Kết quả kiểm tra ngày 29/11/2026
+
+- Backend build thành công; toàn bộ 115 tests trong 10 suites đạt với RUN_POSTGRES_TESTS=1. Các log ERROR do test cố tình gây lỗi transaction/PM để xác nhận rollback là tình huống kiểm thử, không phải suite thất bại.
+- Kiểm tra SQL/entity bằng verify-schema.cjs đạt cho 19 entities. Migration bổ sung đã áp dụng vào database local; không nạp demo và không thay đổi số lượng user/asset/Work Order hiện có.
+- Khởi động bản build với database local, DB_SYNCHRONIZE=false: không còn lỗi metadata/kết nối. Swagger có đủ route mới, đăng nhập thành công; GET Work Orders, Schedules, Dashboard, KPI, Notifications trả 200. Truy cập thiếu JWT trả 401; ADMIN gọi Sync dành riêng KTV trả 403.
+- Test tải local: Dashboard 1001 Work Orders khoảng 20 ms; KPI 315 assets khoảng 15 ms trong lần chạy này. Đây không phải kết quả tải đồng thời hoặc cam kết hiệu năng production.
+- Backend tạm dùng để kiểm tra đã được dừng. Chưa commit/push và chưa chạy GitHub Actions từ remote. SV04/SV05 tiếp tục tích hợp giao diện và hàng đợi Mobile theo hợp đồng API bên trên; SV06 kiểm thử tích hợp, mất mạng trên thiết bị và nhiều backend instance.

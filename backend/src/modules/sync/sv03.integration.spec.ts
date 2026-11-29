@@ -1,0 +1,743 @@
+import { SyncModule } from "./sync.module";
+import { ReportsModule } from "../reports/reports.module";
+import { NotificationsModule } from "../notifications/notifications.module";
+import { NotificationsService } from "../notifications/notifications.service";
+import { SchedulesModule } from "../schedules/schedules.module";
+import { Asset } from "../assets/entities/asset.entity";
+import { AssetsService } from "../assets/assets.service";
+import { HistoryService } from "../history/history.service";
+import { RedisService } from "../../common/redis/redis.service";
+import { PartsModule } from "../parts/parts.module";
+import "reflect-metadata";
+import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ConfigModule } from "@nestjs/config";
+import { JwtModule, JwtService } from "@nestjs/jwt";
+import { PassportModule } from "@nestjs/passport";
+import { Test } from "@nestjs/testing";
+import { TypeOrmModule } from "@nestjs/typeorm";
+import { randomUUID } from "crypto";
+import { readFileSync, existsSync } from "fs";
+import { resolve } from "path";
+import { Client } from "pg";
+import request = require("supertest");
+import { DataSource } from "typeorm";
+import { HttpExceptionFilter } from "../../common/filters/http-exception.filter";
+import { TransformInterceptor } from "../../common/interceptors/transform.interceptor";
+import { Role } from "../auth/entities/role.entity";
+import { User } from "../auth/entities/user.entity";
+import { JwtStrategy } from "../auth/strategies/jwt.strategy";
+import { AssetHistory, MaintenanceEventType } from "../history/entities/asset-history.entity";
+import { Location } from "../locations/entities/location.entity";
+import { AssetPartBom } from "../parts/entities/asset-part-bom.entity";
+import { PartTransaction } from "../parts/entities/part-transaction.entity";
+import { Part } from "../parts/entities/part.entity";
+import { WorkOrdersModule } from "../work-orders/work-orders.module";
+
+// Explicit opt-in: creates a uniquely named test schema and drops only that schema.
+const postgresDescribe =
+  process.env.RUN_POSTGRES_TESTS === "1" ? describe : describe.skip;
+postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
+  jest.setTimeout(60000);
+  let app: INestApplication;
+  let adminClient: Client;
+  let database: DataSource;
+  const schema = `cmms_sv03_test_${randomUUID().replace(/-/g, "")}`;
+  const jwtSecret = randomUUID();
+  const ids = {
+    admin: randomUUID(),
+    manager: randomUUID(),
+    tech: randomUUID(),
+    otherTech: randomUUID(),
+    inactive: randomUUID(),
+    warehouse: randomUUID(),
+    asset: randomUUID(),
+    inactiveAsset: randomUUID(),
+  };
+  const tokens: Record<string, string> = {};
+  let workOrderId: string;
+
+  beforeAll(async () => {
+    const backend = resolve(__dirname, "../../..");
+    const env: Record<string, string> = {};
+    for (const file of [
+      resolve(backend, ".env"),
+      resolve(backend, "../.env"),
+    ]) {
+      if (!existsSync(file)) continue;
+      for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+        const match = line.match(/^\s*(DB_[A-Z_]+)\s*=\s*(.*?)\s*$/);
+        if (match) env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, "$2");
+      }
+    }
+    Object.assign(env, process.env);
+    const connection = {
+      host: env.DB_HOST || "localhost",
+      port: Number(env.DB_PORT || 5432),
+      user: env.DB_USERNAME || "postgres",
+      password: env.DB_PASSWORD,
+      database: env.DB_NAME || "smart_cmms_db",
+      connectionTimeoutMillis: 5000,
+    };
+    adminClient = new Client(connection);
+    await adminClient.connect();
+    await adminClient.query("BEGIN");
+    await adminClient.query(`CREATE SCHEMA "${schema}"`);
+    await adminClient.query(`SET LOCAL search_path TO "${schema}", public`);
+    await adminClient.query(
+      readFileSync(resolve(backend, "src/database/smart_cmms_db.sql"), "utf8"),
+    );
+    const migration = readFileSync(
+      resolve(
+        backend,
+        "src/database/migrations/20261128_sv03_sync_reports_notifications.sql",
+      ),
+      "utf8",
+    )
+      .replace(/^BEGIN;$/m, "")
+      .replace(/^COMMIT;$/m, "");
+    await adminClient.query(migration);
+    await adminClient.query(migration);
+    await adminClient.query("COMMIT");
+
+    const module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          ignoreEnvVars: true,
+          load: [() => ({ JWT_SECRET: jwtSecret })],
+        }),
+        TypeOrmModule.forRoot({
+          type: "postgres",
+          host: connection.host,
+          port: connection.port,
+          username: connection.user,
+          password: connection.password,
+          database: connection.database,
+          schema,
+          extra: {
+            options: `-c search_path=${schema},public`,
+            application_name: schema,
+          },
+          synchronize: false,
+          autoLoadEntities: true,
+          retryAttempts: 1,
+          // WorkOrder/WorkOrderPart/MaintenanceSchedule must come from the real module registration.
+          entities: [
+            Role,
+            Location,
+            Part,
+            PartTransaction,
+            AssetHistory,
+            AssetPartBom,
+          ],
+        }),
+        TypeOrmModule.forFeature([User, AssetHistory, Asset]),
+        PassportModule.register({ defaultStrategy: "jwt" }),
+        JwtModule.register({ secret: jwtSecret }),
+        WorkOrdersModule,
+        SyncModule,
+        ReportsModule,
+        NotificationsModule,
+        SchedulesModule,
+        PartsModule,
+      ],
+      providers: [
+        JwtStrategy,
+        AssetsService,
+        HistoryService,
+        {
+          provide: RedisService,
+          useValue: { delByPattern: jest.fn().mockResolvedValue(undefined) },
+        },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+    app.setGlobalPrefix("api/v1");
+    app.useGlobalPipes(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
+    app.useGlobalFilters(new HttpExceptionFilter());
+    app.useGlobalInterceptors(new TransformInterceptor());
+    await app.init();
+    database = app.get(DataSource);
+    const jwt = app.get(JwtService);
+    for (const [key, role] of Object.entries({
+      admin: "ADMIN",
+      manager: "MAINTENANCE_MANAGER",
+      tech: "TECHNICIAN",
+      otherTech: "TECHNICIAN",
+      inactive: "TECHNICIAN",
+      warehouse: "WAREHOUSE_KEEPER",
+    })) {
+      await database.query(
+        "INSERT INTO users (id, role_id, username, email, full_name, password_hash, is_active) SELECT $1, id, $2, $3, $2, $4, $5 FROM roles WHERE name = $6",
+        [
+          ids[key],
+          key,
+          `${key}@test.invalid`,
+          "SECRET_HASH_MUST_NOT_LEAK",
+          key !== "inactive",
+          role,
+        ],
+      );
+      tokens[key] = jwt.sign({ sub: ids[key], username: key, role });
+    }
+    await database.query(
+      "INSERT INTO assets (id, asset_code, name, category, is_active) VALUES ($1, 'WO-TEST-A', 'Test asset', 'test', true), ($2, 'WO-TEST-INACTIVE', 'Inactive', 'test', false)",
+      [ids.asset, ids.inactiveAsset],
+    );
+  });
+
+  afterAll(async () => {
+    try {
+      if (app) await app.close();
+    } finally {
+      if (adminClient) {
+        await adminClient.query("ROLLBACK");
+        // Generated identifier is validated before destructive cleanup; never target public.
+        if (!/^cmms_sv03_test_[a-f0-9]{32}$/.test(schema))
+          throw new Error("Unsafe test schema");
+        await adminClient.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await adminClient.end();
+      }
+    }
+  });
+
+  const api = () => request(app.getHttpServer());
+  const base = "/api/v1/work-orders";
+  const creation = () => ({
+    assetId: ids.asset,
+    title: "Repair compressor",
+    breakdownTime: "2026-01-01T08:00:00+07:00",
+  });
+  const auth = (key: string) => `Bearer ${tokens[key]}`;
+
+  const assigned = async () => {
+    const assetId = randomUUID();
+    await database.query(
+      "INSERT INTO assets (id,asset_code,name,category) VALUES ($1,$2,'Sync test','test')",
+      [assetId, `SYNC-${assetId}`],
+    );
+    const wo = (
+      await api()
+        .post(base)
+        .set("Authorization", auth("manager"))
+        .send({
+          assetId,
+          title: "Offline test",
+          type: "PREVENTIVE",
+          scheduledEndDate: "2026-01-01",
+        })
+        .expect(201)
+    ).body.data;
+    const result = (
+      await api()
+        .patch(`${base}/${wo.id}/assign`)
+        .set("Authorization", auth("manager"))
+        .send({ assignedTechnicianId: ids.tech })
+        .expect(200)
+    ).body.data;
+    // Controlled historical timeline, leaving room for real offline reported timestamps.
+    await database.query(
+      "UPDATE work_order_status_history SET created_at=clock_timestamp()-interval '3 hours' WHERE work_order_id=$1",
+      [wo.id],
+    );
+    return { ...result, assetId };
+  };
+  const operation = (
+    wo: any,
+    type = "START_WORK_ORDER",
+    payload: object = {},
+    extra: object = {},
+  ) => ({
+    operationUuid: randomUUID(),
+    targetId: wo.id,
+    type,
+    payload,
+    occurredAt: new Date(Date.now() - 2 * 3600000).toISOString(),
+    expectedSequence: wo.syncSequence,
+    ...extra,
+  });
+  const sync = (operations: any[], actor = "tech") =>
+    api()
+      .post("/api/v1/sync/batch")
+      .set("Authorization", auth(actor))
+      .send({ operations });
+  const detail = async (id: string) =>
+    (
+      await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("manager"))
+        .expect(200)
+    ).body.data;
+
+  it("requires JWT/technician role, validates envelope and refuses an unauthorized Work Order", async () => {
+    const wo = await assigned();
+    const op = operation(wo);
+    await api()
+      .post("/api/v1/sync/batch")
+      .send({ operations: [op] })
+      .expect(401);
+    await sync([op], "manager").expect(403);
+    await sync([{ ...op, unexpected: true }]).expect(400);
+    const denied = (await sync([op], "otherTech").expect(200)).body.data
+      .results[0];
+    expect(denied.status).toBe("CONFLICT");
+    expect((await detail(wo.id)).status).toBe("ASSIGNED");
+  });
+
+  it("commits a UUID exactly once under concurrency and returns its receipt after a lost response", async () => {
+    const wo = await assigned();
+    const op = operation(wo);
+    const responses = await Promise.all([
+      sync([op]).expect(200),
+      sync([op]).expect(200),
+    ]);
+    expect(
+      responses.every((r) => r.body.data.results[0].status === "SYNCED"),
+    ).toBe(true);
+    expect(
+      responses.some((r) => r.body.data.results[0].replayed === true),
+    ).toBe(true);
+    expect((await detail(wo.id)).syncSequence).toBe(wo.syncSequence + 1);
+    expect(
+      (
+        await database.query(
+          "SELECT count(*) FROM sync_operations WHERE client_operation_uuid=$1",
+          [op.operationUuid],
+        )
+      )[0].count,
+    ).toBe("1");
+    expect(
+      (
+        await sync([
+          {
+            ...op,
+            type: "PAUSE_WORK_ORDER",
+            payload: { reason: "Changed request" },
+          },
+        ]).expect(200)
+      ).body.data.results[0].code,
+    ).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(
+      (await sync([op], "otherTech").expect(200)).body.data.results[0].code,
+    ).toBe("IDEMPOTENCY_KEY_REUSED");
+  });
+
+  it("processes ordered dependencies and uses reported offline timestamps for repair duration", async () => {
+    const wo = await assigned();
+    const start = operation(wo);
+    const complete = operation(
+      wo,
+      "COMPLETE_WORK_ORDER",
+      { rootCause: "PM", solution: "Done" },
+      {
+        dependsOn: start.operationUuid,
+        occurredAt: new Date(Date.now() - 3600000).toISOString(),
+      },
+    );
+    const response = (await sync([start, complete]).expect(200)).body.data
+      .results;
+    expect(response.map((r) => r.status)).toEqual(["SYNCED", "SYNCED"]);
+    const current = await detail(wo.id);
+    expect(current.status).toBe("COMPLETED");
+    expect(Number(current.actualRepairTimeHours)).toBeCloseTo(1, 2);
+    await sync([start, complete]).expect(200);
+    expect((await detail(wo.id)).syncSequence).toBe(wo.syncSequence + 2);
+  });
+
+  it("keeps material requests pending without stock deduction and resolves offline request references", async () => {
+    const wo = await assigned(),
+      partId = randomUUID();
+    await database.query(
+      "INSERT INTO parts (id,part_code,name,category,current_stock) VALUES ($1,$2,'Test part','test',1)",
+      [partId, `P-${partId}`],
+    );
+    const start = operation(wo);
+    const material = operation(
+      wo,
+      "REQUEST_MATERIALS",
+      { items: [{ partId, quantity: 2 }] },
+      { dependsOn: start.operationUuid },
+    );
+    const cancel = operation(
+      wo,
+      "CANCEL_MATERIAL_REQUEST",
+      { requestOperationUuid: material.operationUuid, reason: "Not needed" },
+      { dependsOn: material.operationUuid },
+    );
+    const results = (await sync([start, material, cancel]).expect(200)).body
+      .data.results;
+    expect(results.map((r) => r.status)).toEqual([
+      "SYNCED",
+      "SYNCED",
+      "SYNCED",
+    ]);
+    expect(results[1].data.status).toBe("PENDING");
+    expect(results[2].data.status).toBe("CANCELLED");
+    expect(
+      (
+        await database.query("SELECT current_stock FROM parts WHERE id=$1", [
+          partId,
+        ])
+      )[0].current_stock,
+    ).toBe(1);
+    expect(
+      await database.query(
+        "SELECT id FROM part_transactions WHERE part_id=$1",
+        [partId],
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("detects stale/reassigned work, isolates invalid actions and rejects reversed/future timestamps", async () => {
+    const wo = await assigned();
+    const start = operation(wo);
+    const bad = operation(wo, "COMPLETE_WORK_ORDER", {
+      rootCause: "bad",
+      solution: "bad",
+      parts: [],
+    });
+    const results = (await sync([bad, start]).expect(200)).body.data.results;
+    expect(results.map((r) => r.status)).toEqual(["FAILED", "SYNCED"]);
+    expect(
+      (
+        await sync([
+          operation(wo, "PAUSE_WORK_ORDER", { reason: "Pause" }),
+        ]).expect(200)
+      ).body.data.results[0].status,
+    ).toBe("CONFLICT");
+    const current = await detail(wo.id);
+    for (const time of [
+      new Date(Date.now() + 60000),
+      new Date(Date.now() - 4 * 3600000),
+    ]) {
+      expect(
+        (
+          await sync([
+            operation(
+              current,
+              "PAUSE_WORK_ORDER",
+              { reason: "Pause" },
+              { occurredAt: time.toISOString() },
+            ),
+          ]).expect(200)
+        ).body.data.results[0].status,
+      ).toBe("CONFLICT");
+    }
+    const other = await assigned();
+    const pending = operation(other);
+    await api()
+      .patch(`${base}/${other.id}/assign`)
+      .set("Authorization", auth("manager"))
+      .send({ assignedTechnicianId: ids.otherTech })
+      .expect(200);
+    expect(
+      (await sync([pending]).expect(200)).body.data.results[0].status,
+    ).toBe("CONFLICT");
+  });
+
+  it("can retry an unmet dependency and rolls back business writes if receipt persistence fails", async () => {
+    const wo = await assigned();
+    const start = operation(wo);
+    const pause = operation(
+      wo,
+      "PAUSE_WORK_ORDER",
+      { reason: "Waiting" },
+      { dependsOn: start.operationUuid },
+    );
+    expect(
+      (await sync([pause]).expect(200)).body.data.results[0],
+    ).toMatchObject({ code: "DEPENDENCY_PENDING", retryable: true });
+    await database.query(
+      "ALTER TABLE sync_operations ADD CONSTRAINT test_receipt_failure CHECK(false) NOT VALID",
+    );
+    try {
+      expect(
+        (await sync([start]).expect(200)).body.data.results[0],
+      ).toMatchObject({ status: "FAILED", retryable: true });
+      expect((await detail(wo.id)).status).toBe("ASSIGNED");
+      expect(
+        await database.query(
+          "SELECT id FROM sync_operations WHERE client_operation_uuid=$1",
+          [start.operationUuid],
+        ),
+      ).toHaveLength(0);
+    } finally {
+      await database.query(
+        "ALTER TABLE sync_operations DROP CONSTRAINT test_receipt_failure",
+      );
+    }
+    expect(
+      (await sync([start, pause]).expect(200)).body.data.results.map(
+        (r) => r.status,
+      ),
+    ).toEqual(["SYNCED", "SYNCED"]);
+  });
+
+  it("enforces manager report access and validated date ranges", async () => {
+    await api().get("/api/v1/reports/dashboard").expect(401);
+    await api()
+      .get("/api/v1/reports/dashboard")
+      .set("Authorization", auth("tech"))
+      .expect(403);
+    for (const q of [
+      { from: "2026-01-01" },
+      { from: "2026-02-30", to: "2026-03-01" },
+      { from: "2026-03-01", to: "2026-01-01" },
+    ]) {
+      await api()
+        .get("/api/v1/reports/kpi/mttr-mtbf")
+        .set("Authorization", auth("manager"))
+        .query(q)
+        .expect(400);
+    }
+  });
+
+  it("reports measured period hours, excludes planned PM, returns null when meter coverage is missing", async () => {
+    const wo = await assigned();
+    await database.query("UPDATE assets SET operating_hours=1000 WHERE id=$1", [
+      wo.assetId,
+    ]);
+    for (const [type, failure, hours] of [
+      ["CORRECTIVE_REPAIR", true, 2],
+      ["CORRECTIVE_REPAIR", true, 4],
+      ["PREVENTIVE_MAINTENANCE", false, 50],
+    ]) {
+      await database.query(
+        `INSERT INTO asset_maintenance_history(asset_id,event_type,title,is_failure_counted,actual_repair_time_hours,breakdown_time,status_after)
+        VALUES ($1,$2,'KPI test',$3,$4,'2026-01-15T00:00:00+07:00','OPERATIONAL')`,
+        [wo.assetId, type, failure, hours],
+      );
+    }
+    const get = () =>
+      api()
+        .get("/api/v1/reports/kpi/mttr-mtbf")
+        .set("Authorization", auth("manager"))
+        .query({ assetId: wo.assetId, from: "2026-01-01", to: "2026-02-01" });
+    const missing = (await get().expect(200)).body.data;
+    expect(missing.items[0]).toMatchObject({
+      totalFailures: 2,
+      mttrHours: 3,
+      mtbfHours: null,
+      quality: "MISSING_METER_BOUNDARIES",
+    });
+    for (const [value, date] of [
+      [100, "2026-01-01T00:00:00+07:00"],
+      [300, "2026-02-01T00:00:00+07:00"],
+    ]) {
+      const sub = (
+        await database.query(
+          "INSERT INTO asset_reading_submissions(asset_id,created_by_id,measured_at,source) VALUES ($1,$2,$3,'MANUAL') RETURNING id",
+          [wo.assetId, ids.manager, date],
+        )
+      )[0];
+      await database.query(
+        "INSERT INTO asset_readings(asset_id,submission_id,parameter,value,unit,measured_at) VALUES ($1,$2,'OPERATING_HOURS',$3,'h',$4)",
+        [wo.assetId, sub.id, value, date],
+      );
+    }
+    const measured = (await get().expect(200)).body.data;
+    expect(measured.items[0]).toMatchObject({
+      operatingHours: 200,
+      mttrHours: 3,
+      mtbfHours: 100,
+      quality: "CALCULATED",
+    });
+    expect(measured.summary.mtbfHours).toBe(100);
+    const life = (
+      await api()
+        .get("/api/v1/reports/kpi/mttr-mtbf")
+        .set("Authorization", auth("manager"))
+        .query({ assetId: wo.assetId })
+        .expect(200)
+    ).body.data;
+    expect(life.items[0].mtbfHours).toBe(500);
+    const empty = (
+      await api()
+        .get("/api/v1/reports/kpi/mttr-mtbf")
+        .set("Authorization", auth("manager"))
+        .query({ assetId: randomUUID() })
+        .expect(200)
+    ).body.data;
+    expect(empty.items).toEqual([]);
+    expect(empty.summary.mtbfHours).toBeNull();
+  });
+
+  it("updates the KPI cache when new cumulative readings arrive", async () => {
+    const wo = await assigned();
+    await database.query(
+      "INSERT INTO asset_maintenance_history(asset_id,event_type,title,is_failure_counted,actual_repair_time_hours,status_after) VALUES ($1,'CORRECTIVE_REPAIR','Failure',true,4,'OPERATIONAL')",
+      [wo.assetId],
+    );
+    const r = await api()
+      .post("/api/v1/readings")
+      .set("Authorization", auth("manager"))
+      .send({
+        assetId: wo.assetId,
+        parameter: "OPERATING_HOURS",
+        value: 200,
+        measuredAt: new Date().toISOString(),
+      })
+      .expect(201);
+    expect(r.body.data.reading.id).toBeDefined();
+    const cache = (
+      await database.query(
+        "SELECT cached_mtbf_hours,cached_mttr_hours FROM assets WHERE id=$1",
+        [wo.assetId],
+      )
+    )[0];
+    expect(Number(cache.cached_mtbf_hours)).toBe(200);
+    expect(Number(cache.cached_mttr_hours)).toBe(4);
+    expect(
+      (await app.get(HistoryService).calculateMetricsForAsset(wo.assetId))
+        .mtbfHours,
+    ).toBe(200);
+  });
+
+  it("keeps event-history cache and Reports consistent, including zero failures", async () => {
+    const wo = await assigned();
+    await database.query('UPDATE assets SET operating_hours=120 WHERE id=$1', [wo.assetId]);
+    const history = app.get(HistoryService);
+    expect((await history.calculateMetricsForAsset(wo.assetId)).mtbfHours).toBeNull();
+    await history.recordEventHistory({ assetId: wo.assetId, eventType: MaintenanceEventType.BREAKDOWN,
+      title: 'External failure event', actualRepairTimeHours: 3, isFailureCounted: true });
+    const cache = (await database.query('SELECT cached_mtbf_hours,cached_mttr_hours FROM assets WHERE id=$1',[wo.assetId]))[0];
+    expect(Number(cache.cached_mtbf_hours)).toBe(120);
+    expect(Number(cache.cached_mttr_hours)).toBe(3);
+    const report = (await api().get('/api/v1/reports/kpi/mttr-mtbf').set('Authorization',auth('manager')).query({assetId:wo.assetId}).expect(200)).body.data.items[0];
+    const direct = await history.calculateMetricsForAsset(wo.assetId);
+    expect(report.mttrHours).toBe(direct.mttrHours);
+    expect(report.mtbfHours).toBe(direct.mtbfHours);
+  });
+
+  it("creates deduplicated overdue inbox alerts, scopes reads and resolves completed obligations", async () => {
+    const wo = await assigned();
+    const alerts = app.get(NotificationsService);
+    await Promise.all([alerts.sweep(), alerts.sweep()]);
+    const rows = await database.query(
+      "SELECT id,user_id FROM notifications WHERE ref_id=$1",
+      [wo.id],
+    );
+    expect(rows.map((r) => r.user_id).sort()).toEqual(
+      [ids.admin, ids.manager, ids.tech].sort(),
+    );
+    const alert = rows.find((r) => r.user_id === ids.tech);
+    await api()
+      .patch(`/api/v1/notifications/${alert.id}/read`)
+      .set("Authorization", auth("otherTech"))
+      .expect(404);
+    await api()
+      .patch(`/api/v1/notifications/${alert.id}/read`)
+      .set("Authorization", auth("tech"))
+      .expect(200);
+    await api()
+      .patch(`/api/v1/notifications/${alert.id}/read`)
+      .set("Authorization", auth("tech"))
+      .expect(200);
+    const inbox = (
+      await api()
+        .get("/api/v1/notifications")
+        .set("Authorization", auth("tech"))
+        .expect(200)
+    ).body.data;
+    expect(inbox.items.some((n) => n.id === alert.id && n.is_read)).toBe(true);
+    await api()
+      .patch(`${base}/${wo.id}/status`)
+      .set("Authorization", auth("manager"))
+      .send({ status: "CANCELLED", reason: "Not required" })
+      .expect(200);
+    await alerts.sweep();
+    expect(
+      (
+        await database.query(
+          "SELECT resolved_at FROM notifications WHERE ref_id=$1",
+          [wo.id],
+        )
+      ).every((r) => r.resolved_at),
+    ).toBe(true);
+  });
+
+  it("deduplicates calendar schedule alerts and resolves them when disabled", async () => {
+    const wo = await assigned();
+    const schedule = (
+      await api()
+        .post("/api/v1/schedules")
+        .set("Authorization", auth("manager"))
+        .send({
+          assetId: wo.assetId,
+          title: "Overdue PM",
+          scheduleType: "TIME_BASED",
+          intervalDays: 30,
+          nextDueDate: "2026-01-01",
+        })
+        .expect(201)
+    ).body.data;
+    const alerts = app.get(NotificationsService);
+    await alerts.sweep();
+    await alerts.sweep();
+    expect(
+      await database.query("SELECT id FROM notifications WHERE ref_id=$1", [
+        schedule.id,
+      ]),
+    ).toHaveLength(2);
+    await api()
+      .patch(`/api/v1/schedules/${schedule.id}/activation`)
+      .set("Authorization", auth("manager"))
+      .send({ isActive: false, expectedRevision: 1 })
+      .expect(200);
+    await alerts.sweep();
+    expect(
+      (
+        await database.query(
+          "SELECT resolved_at FROM notifications WHERE ref_id=$1",
+          [schedule.id],
+        )
+      ).every((r) => r.resolved_at),
+    ).toBe(true);
+  });
+
+  it("aggregates 1000 Work Orders in PostgreSQL without materializing all rows in the API", async () => {
+    const wo = await assigned();
+    await database.query(
+      `INSERT INTO work_orders(work_order_code,title,asset_id,created_by_id,type,status,priority)
+      SELECT 'LOAD-'||$1||'-'||n,'Load fixture',$2,$3,'PREVENTIVE','OPEN','MEDIUM' FROM generate_series(1,1000) n`,
+      [wo.id, wo.assetId, ids.manager],
+    );
+    await database.query(
+      `INSERT INTO assets(asset_code,name,category)
+      SELECT 'LA-'||$1||'-'||n,'Load asset','test' FROM generate_series(1,300) n`,
+      [wo.id],
+    );
+    const started = Date.now();
+    const r = (
+      await api()
+        .get("/api/v1/reports/dashboard")
+        .set("Authorization", auth("manager"))
+        .query({ assetId: wo.assetId })
+        .expect(200)
+    ).body.data;
+    expect(r.workOrderStatus.find((x) => x.status === "OPEN").count).toBe(1000);
+    expect(r.workOrderStatus.find((x) => x.status === "ASSIGNED").count).toBe(
+      1,
+    );
+    expect(r.topConsumedParts).toEqual([]);
+    console.log(`Dashboard 1001 Work Orders: ${Date.now() - started}ms`);
+    const beginKpi = Date.now();
+    const report = (
+      await api()
+        .get("/api/v1/reports/kpi/mttr-mtbf")
+        .set("Authorization", auth("manager"))
+        .query({ limit: 100 })
+        .expect(200)
+    ).body.data;
+    expect(report.meta.total).toBeGreaterThanOrEqual(300);
+    expect(report.items).toHaveLength(100);
+    console.log(`KPI ${report.meta.total} assets: ${Date.now() - beginKpi}ms`);
+  });
+});

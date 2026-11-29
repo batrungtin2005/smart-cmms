@@ -1,3 +1,6 @@
+import { SyncModule } from './modules/sync/sync.module';
+import { ReportsModule } from './modules/reports/reports.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -39,7 +42,7 @@ import { WorkOrdersModule } from './modules/work-orders/work-orders.module';
         password: configService.get<string>('DB_PASSWORD', 'postgres'),
         database: configService.get<string>('DB_NAME', 'smart_cmms_db'),
         autoLoadEntities: true,
-        synchronize: configService.get<string>('DB_SYNCHRONIZE', 'true') === 'true',
+        synchronize: configService.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
         logging: configService.get<string>('DB_LOGGING', 'false') === 'true',
       }),
     }),
@@ -55,6 +58,9 @@ import { WorkOrdersModule } from './modules/work-orders/work-orders.module';
     AssetHistoryModule,
     WorkOrdersModule,
     SchedulesModule,
+    SyncModule,
+    ReportsModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

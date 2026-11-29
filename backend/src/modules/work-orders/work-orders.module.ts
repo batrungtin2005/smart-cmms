@@ -35,6 +35,6 @@ import { WorkOrdersService } from "./work-orders.service";
   ],
   controllers: [WorkOrdersController, MaterialRequestsController],
   providers: [WorkOrdersService, MaterialRequestsService],
-  exports: [WorkOrdersService],
+  exports: [WorkOrdersService, MaterialRequestsService],
 })
 export class WorkOrdersModule {}
