@@ -1,27 +1,104 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/local/local_operation.dart';
+import '../../../core/network/api_client.dart';
 import '../domain/local_work_orders.dart';
+import '../domain/sync_work_orders.dart';
+import '../domain/work_order.dart';
 
 class SyncQueuePage extends StatefulWidget {
   const SyncQueuePage(
       {super.key,
       required this.local,
       required this.userId,
-      required this.onClose});
+      required this.onClose,
+      this.onSessionExpired});
   final LocalWorkOrders local;
   final String userId;
   final VoidCallback onClose;
+  final Future<void> Function()? onSessionExpired;
   @override
   State<SyncQueuePage> createState() => _SyncQueuePageState();
 }
 
 class _SyncQueuePageState extends State<SyncQueuePage> {
   late Future<List<LocalOperation>> _items;
+  StreamSubscription<void>? _events, _connection;
+  String? _error;
+  bool _busy = false;
+  SyncWorkOrders? get _sync =>
+      widget.local is SyncWorkOrders ? widget.local as SyncWorkOrders : null;
   @override
   void initState() {
     super.initState();
     _items = widget.local.queuedOperations(widget.userId);
+    _events = _sync?.syncChanges.listen((_) => _reload());
+    _connection = widget.local.connectionChanges.listen((_) => _reload());
+  }
+
+  void _reload() {
+    if (mounted) {
+      setState(() {
+        _items = widget.local.queuedOperations(widget.userId);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_events?.cancel());
+    unawaited(_connection?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _perform(Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } on ApiException catch (e) {
+      if ([401, 403].contains(e.statusCode)) {
+        await widget.onSessionExpired?.call();
+      }
+      if (mounted) setState(() => _error = e.message);
+    } on WorkOrderValidation catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _error = 'Chưa hoàn tất đồng bộ. Dữ liệu vẫn được giữ để thử lại.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _reload();
+      }
+    }
+  }
+
+  Future<void> _resolve(LocalOperation item) async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Lấy dữ liệu máy chủ?'),
+                content: const Text(
+                    'Các thay đổi chưa được chấp nhận của công việc này sẽ ngừng áp dụng trên máy. '
+                    'Nội dung thao tác vẫn nằm trong lịch sử bên dưới để bạn tham khảo và nhập lại sau khi kiểm tra.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Giữ lại')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Lấy dữ liệu máy chủ'))
+                ]));
+    if (confirmed == true && mounted) {
+      await _perform(
+          () => _sync!.useServerVersion(widget.userId, item.targetId));
+    }
   }
 
   static const _types = {
@@ -30,13 +107,13 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
     'PAUSE_WORK_ORDER': 'Tạm dừng công việc',
     'COMPLETE_WORK_ORDER': 'Ghi hoàn thành',
     'REQUEST_MATERIALS': 'Yêu cầu vật tư',
-    'CANCEL_MATERIAL_REQUEST': 'Hủy yêu cầu vật tư',
+    'CANCEL_MATERIAL_REQUEST': 'Hủy yêu cầu vật tư'
   };
   static const _statuses = {
     'PENDING': 'Chờ đồng bộ',
     'SYNCED': 'Đã đồng bộ',
     'CONFLICT': 'Xung đột, cần kiểm tra',
-    'FAILED': 'Chưa gửi được'
+    'FAILED': 'Gửi chưa thành công'
   };
   @override
   Widget build(BuildContext context) => PopScope(
@@ -54,14 +131,14 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
               actions: [
                 IconButton(
                     tooltip: 'Cập nhật hàng đợi',
-                    icon: const Icon(Icons.refresh),
-                    onPressed: () => setState(() =>
-                        _items = widget.local.queuedOperations(widget.userId)))
+                    onPressed: _reload,
+                    icon: const Icon(Icons.refresh))
               ]),
           body: FutureBuilder<List<LocalOperation>>(
               future: _items,
               builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
+                if (!snapshot.hasData &&
+                    snapshot.connectionState != ConnectionState.done) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
@@ -70,15 +147,48 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
                           'Không đọc được hàng đợi trên máy. Hãy thử tải lại.'));
                 }
                 final items = snapshot.data ?? [];
+                final busy = _busy || _sync?.syncing == true;
+                final active = items.where((o) => !o.resolved).toList();
+                final reviewable = active
+                    .where((o) =>
+                        o.status == 'CONFLICT' ||
+                        o.status == 'FAILED' && !o.retryable)
+                    .map((o) => o.targetId)
+                    .toSet()
+                  ..removeWhere((id) => active.any((o) =>
+                      o.targetId == id &&
+                      (o.status == 'PENDING' ||
+                          o.status == 'FAILED' && o.retryable)));
                 return ListView(padding: const EdgeInsets.all(16), children: [
-                  const Card(
+                  Card(
                       child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text(
-                              'Thao tác được lưu trên điện thoại, chưa gửi lên máy chủ. '
-                              'Chức năng gửi đồng bộ đang chờ tích hợp.'))),
+                          padding: const EdgeInsets.all(16),
+                          child: Text(widget.local.offline
+                              ? 'Đang mất mạng. Thao tác được giữ trên máy; app sẽ thử đồng bộ khi có kết nối.'
+                              : 'App tự đồng bộ khi mở hoặc có mạng lại. Kiểm tra kết quả từng thao tác bên dưới.'))),
+                  FilledButton.icon(
+                      onPressed: busy || _sync?.syncAvailable != true
+                          ? null
+                          : () =>
+                              _perform(() => _sync!.synchronize(widget.userId)),
+                      icon: busy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.sync),
+                      label: Text(busy ? 'Đang đồng bộ…' : 'Đồng bộ ngay')),
+                  const SizedBox(height: 12),
                   Text(
-                      'Đang chờ: ${items.where((o) => o.status == 'PENDING').length}'),
+                      'Đang chờ: ${active.where((o) => o.status == 'PENDING').length} · '
+                      'Đã đồng bộ: ${items.where((o) => o.status == 'SYNCED').length} · '
+                      'Cần kiểm tra: ${active.where((o) => o.status == 'CONFLICT' || o.status == 'FAILED').length}'),
+                  if (_error != null)
+                    Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(_error!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error))),
                   if (items.isEmpty)
                     const Padding(
                         padding: EdgeInsets.all(24),
@@ -96,10 +206,43 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
                                   Text(item.payload['workOrderCode']
                                           as String? ??
                                       item.targetId),
-                                  Text(_statuses[item.status] ?? item.status),
+                                  Text(item.resolved
+                                      ? 'Đã lấy dữ liệu máy chủ; giữ để tham khảo'
+                                      : _statuses[item.status] ?? item.status),
                                   Text('Lưu lúc: ${item.createdAt.toLocal()}'),
                                   SelectableText('Mã thao tác: ${item.uuid}'),
                                   if (item.error != null) Text(item.error!),
+                                  if (item.payload['partLabels'] is List)
+                                    for (final part
+                                        in item.payload['partLabels'] as List)
+                                      Text(
+                                          '${part['name']} (${part['code']}): ${part['quantity']}'),
+                                  if (item.status == 'FAILED' &&
+                                      item.retryable &&
+                                      !item.resolved)
+                                    const Text(
+                                        'Sẽ thử lại cùng mã thao tác, không tạo thao tác mới.'),
+                                  for (final field in const {
+                                    'rootCause': 'Nguyên nhân',
+                                    'solution': 'Cách xử lý',
+                                    'completionNotes': 'Ghi chú',
+                                    'reason': 'Lý do',
+                                    'notes': 'Ghi chú vật tư'
+                                  }.entries)
+                                    if (item.payload[field.key] is String &&
+                                        (item.payload[field.key] as String)
+                                            .isNotEmpty)
+                                      SelectableText(
+                                          '${field.value}: ${item.payload[field.key]}'),
+                                  if (reviewable.contains(item.targetId) &&
+                                      !item.resolved &&
+                                      item.status != 'SYNCED')
+                                    TextButton(
+                                        onPressed: busy || widget.local.offline
+                                            ? null
+                                            : () => _resolve(item),
+                                        child:
+                                            const Text('Lấy dữ liệu máy chủ')),
                                 ]))),
                 ]);
               })));

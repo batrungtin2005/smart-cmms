@@ -30,7 +30,10 @@ class LocalStore {
           path.join(await _factory.getDatabasesPath(), fileName);
       return await _factory.openDatabase(file,
           options: OpenDatabaseOptions(
-              version: 1,
+              version: 2,
+              onUpgrade: (db, oldVersion, newVersion) async {
+                if (oldVersion < 2) await _syncColumns(db);
+              },
               onCreate: (db, version) async {
                 await db.execute('''CREATE TABLE cache (
                   account TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
@@ -46,11 +49,101 @@ class LocalStore {
                   error TEXT)''');
                 await db.execute(
                     'CREATE INDEX queue_account ON operations(account, sequence)');
+                await _syncColumns(db);
               }));
     } catch (_) {
       _opening = null;
       rethrow;
     }
+  }
+
+  static Future<void> _syncColumns(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE operations ADD COLUMN envelope TEXT');
+    await db.execute('ALTER TABLE operations ADD COLUMN result TEXT');
+    await db.execute(
+        'ALTER TABLE operations ADD COLUMN retryable INTEGER NOT NULL DEFAULT 1');
+    await db.execute(
+        'ALTER TABLE operations ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0');
+  }
+
+  /// Persist the exact wire request before HTTP; retries must never rebase it.
+  Future<void> freeze(
+      String user, String uuid, Map<String, dynamic> envelope) async {
+    await (await database).update(
+        'operations', {'envelope': jsonEncode(envelope)},
+        where: 'account=? AND uuid=? AND envelope IS NULL',
+        whereArgs: [_account(user), uuid]);
+  }
+
+  Future<void> recordResult(
+      String user, String uuid, Map<String, dynamic> result) async {
+    await (await database).update(
+        'operations',
+        {
+          'status': result['status'],
+          'result': jsonEncode(result),
+          'retryable': result['retryable'] == true ? 1 : 0,
+          'error': result['error'] ?? result['code'],
+        },
+        where: 'account=? AND uuid=?',
+        whereArgs: [_account(user), uuid]);
+  }
+
+  /// Replace optimistic data only after fresh server reads succeed.
+  Future<void> reconcile(String user, String id, Map<String, Object?>? order,
+      Map<String, Object?>? materials, Map<String, Object?>? pending,
+      {bool resolve = false}) async {
+    await (await database).transaction((txn) async {
+      final account = _account(user);
+      final rows =
+          await txn.query('cache', where: 'account=?', whereArgs: [account]);
+      for (final row in rows) {
+        final data = jsonDecode(row['data'] as String) as Map<String, dynamic>;
+        final kind = row['kind'];
+        if (kind == 'assigned') {
+          if (!(data['items'] as List).any((item) => item['id'] == id)) {
+            continue;
+          }
+          final items = (data['items'] as List)
+              .map((item) => item['id'] == id ? order : item)
+              .where((item) => item != null)
+              .toList();
+          final removed = (data['items'] as List).length - items.length;
+          // Other items on this page are still as old as the original fetch.
+          await txn.update(
+              'cache',
+              {
+                'data': jsonEncode({
+                  ...data,
+                  'items': items,
+                  'total': (data['total'] as int) - removed
+                })
+              },
+              where: 'account=? AND kind=? AND key=?',
+              whereArgs: [account, 'assigned', row['key']]);
+        } else if ((kind == 'local_material' || kind == 'material_detail') &&
+                data['workOrderId'] == id ||
+            kind == 'materials' &&
+                (row['key'] as String).startsWith('materials:$id:') ||
+            (kind == 'projection' || kind == 'order') && row['key'] == id) {
+          await txn.delete('cache',
+              where: 'account=? AND kind=? AND key=?',
+              whereArgs: [account, kind, row['key']]);
+        }
+      }
+      if (order != null) await _put(txn, user, 'order', id, order);
+      if (materials != null) {
+        await _put(txn, user, 'materials', 'materials:$id:all:1', materials);
+      }
+      if (pending != null) {
+        await _put(txn, user, 'materials', 'materials:$id:pending:1', pending);
+      }
+      if (resolve) {
+        await txn.update('operations', {'resolved': 1},
+            where: 'account=? AND target_id=? AND status<>?',
+            whereArgs: [account, id, 'SYNCED']);
+      }
+    });
   }
 
   Future<CachedValue?> read(String user, String kind, String key) async {
@@ -160,7 +253,15 @@ class LocalStore {
             payload: jsonDecode(r['payload'] as String) as Map<String, dynamic>,
             createdAt: DateTime.parse(r['created_at'] as String),
             status: r['status'] as String,
-            error: r['error'] as String?))
+            error: r['error'] as String?,
+            envelope: r['envelope'] == null
+                ? null
+                : jsonDecode(r['envelope'] as String) as Map<String, dynamic>,
+            result: r['result'] == null
+                ? null
+                : jsonDecode(r['result'] as String) as Map<String, dynamic>,
+            retryable: r['retryable'] == 1,
+            resolved: r['resolved'] == 1))
         .toList();
   }
 

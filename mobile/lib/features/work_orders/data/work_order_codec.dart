@@ -47,6 +47,7 @@ Map<String, Object?> encodeOrder(WorkOrder w) => {
       'actualHours': w.actualHours,
       'parts': w.parts.map(_used).toList(),
       'pendingSync': w.pendingSync,
+      'syncSequence': w.syncSequence,
     };
 DateTime? _date(dynamic value) => value == null ? null : DateTime.parse(value);
 WorkOrder decodeOrder(Map<String, dynamic> w, {DateTime? cachedAt}) =>
@@ -71,6 +72,7 @@ WorkOrder decodeOrder(Map<String, dynamic> w, {DateTime? cachedAt}) =>
         actualHours: (w['actualHours'] as num).toDouble(),
         parts: (w['parts'] as List).map(_decodeUsed).toList(),
         pendingSync: w['pendingSync'] == true,
+        syncSequence: w['syncSequence'] as int?,
         cachedAt: cachedAt);
 Map<String, Object?> encodeMaterial(MaterialRequest r) => {
       'id': r.id,

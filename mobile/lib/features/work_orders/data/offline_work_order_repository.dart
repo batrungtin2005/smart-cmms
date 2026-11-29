@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
@@ -10,14 +11,92 @@ import '../domain/local_work_orders.dart';
 import '../domain/work_order.dart';
 import '../domain/work_order_repository.dart';
 import 'work_order_codec.dart';
+import 'api_sync_gateway.dart';
+import 'work_order_sync.dart';
+import '../domain/sync_work_orders.dart';
 
 class OfflineWorkOrderRepository
-    implements WorkOrderRepository, LocalWorkOrders {
+    implements WorkOrderRepository, LocalWorkOrders, SyncWorkOrders {
   OfflineWorkOrderRepository(
       {required this.remote,
       required this.store,
       required this.connection,
+      this.syncGateway,
       this.checkAccess});
+  final SyncGateway? syncGateway;
+  final _syncEvents = StreamController<void>.broadcast();
+  Future<void>? _syncing;
+  String? _syncingUser, _retryUser;
+  DateTime? _retryAt;
+  int _retrySeconds = 15;
+  @override
+  bool get syncAvailable => syncGateway != null;
+  @override
+  bool get syncing => _syncing != null;
+  @override
+  Stream<void> get syncChanges => _syncEvents.stream;
+  void _changed() {
+    if (!_syncEvents.isClosed) _syncEvents.add(null);
+  }
+
+  WorkOrderSync get _sync => WorkOrderSync(
+      store: store,
+      remote: remote,
+      gateway: syncGateway!,
+      connection: connection,
+      checkAccess: checkAccess,
+      changed: _changed);
+  @override
+  Future<void> synchronize(String user, {bool manual = true}) {
+    if (_syncing != null) {
+      if (_syncingUser == user) return _syncing!;
+      return _syncing!
+          .then<void>((_) {}, onError: (Object _, StackTrace __) {})
+          .then((_) => synchronize(user, manual: manual));
+    }
+    if (_retryUser != user) {
+      _retryAt = null;
+      _retrySeconds = 15;
+      _retryUser = user;
+    }
+    if (!syncAvailable ||
+        !manual && _retryAt != null && DateTime.now().isBefore(_retryAt!)) {
+      return Future.value();
+    }
+    final future = _serial(() async {
+      await checkAccess?.call(user);
+      if (manual) await connection.recheck();
+      if (offline) {
+        throw const WorkOrderValidation(
+            'Đang mất mạng. Thao tác vẫn được giữ trên máy.');
+      }
+      await _sync.run(user);
+      final retry = (await store.operations(user))
+          .any((o) => !o.resolved && o.status == 'FAILED' && o.retryable);
+      _retryAt =
+          retry ? DateTime.now().add(Duration(seconds: _retrySeconds)) : null;
+      _retrySeconds = retry ? math.min(_retrySeconds * 2, 300) : 15;
+    });
+    _syncingUser = user;
+    _syncing = future.whenComplete(() {
+      _syncing = null;
+      _syncingUser = null;
+      _changed();
+    });
+    _changed();
+    return _syncing!;
+  }
+
+  @override
+  Future<void> useServerVersion(String user, String workId) =>
+      _serial(() async {
+        if (!syncAvailable || offline) {
+          throw const WorkOrderValidation(
+              'Cần kết nối máy chủ để xử lý xung đột.');
+        }
+        await _sync.resolve(user, workId);
+      });
+  Future<void> close() => _syncEvents.close();
   final WorkOrderRepository remote;
   final LocalStore store;
   final ConnectionMonitor connection;
@@ -284,8 +363,18 @@ class OfflineWorkOrderRepository
       bool clearMaterialDraft = false,
       bool clearReportDraft = false}) async {
     final previous = (await store.operations(user))
-        .where((op) => op.targetId == current.id && op.status == 'PENDING')
+        .where((op) =>
+            op.targetId == current.id && !op.resolved && op.status != 'SYNCED')
         .toList();
+    if (previous.any((op) =>
+        op.status == 'CONFLICT' || op.status == 'FAILED' && !op.retryable)) {
+      throw const WorkOrderValidation(
+          'Công việc có xung đột. Mở Trạng thái đồng bộ để kiểm tra trước khi thao tác tiếp.');
+    }
+    if (previous.isEmpty && current.pendingSync) {
+      throw const WorkOrderValidation(
+          'Đã gửi thao tác; cần kết nối và đồng bộ để tải lại dữ liệu máy chủ.');
+    }
     final base = await store.read(user, 'order', current.id);
     final saved = clearMaterialDraft ? await loadDraft(user, current.id) : null;
     final updatedDraft = saved == null
@@ -303,6 +392,7 @@ class OfflineWorkOrderRepository
               ...payload,
               'workOrderCode': current.code,
               'baseStatus': base?.data['status'],
+              'baseSequence': base?.data['syncSequence'],
               'baseFetchedAt': base?.savedAt.toIso8601String(),
               if (previous.isNotEmpty) 'dependsOn': previous.last.uuid
             }),
@@ -458,6 +548,13 @@ class OfflineWorkOrderRepository
             'REQUEST_MATERIALS',
             {
               'localRequestId': request.id,
+              'partLabels': draft.parts
+                  .map((p) => {
+                        'code': p.part.code,
+                        'name': p.part.name,
+                        'quantity': p.quantity
+                      })
+                  .toList(),
               'items': draft.parts
                   .map((p) => {'partId': p.part.id, 'quantity': p.quantity})
                   .toList(),

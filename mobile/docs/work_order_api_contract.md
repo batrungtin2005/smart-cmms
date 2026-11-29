@@ -1,6 +1,6 @@
 # SV05 — API Work Order đã tích hợp
 
-Cập nhật 28/11/2026 sau khi lấy develop `8957711` (có commit mobile tuần 4 `37245c8`). API Work Order cũ vẫn giữ các trường bắt buộc đang dùng; các trường điều khiển lịch PM bổ sung là tùy chọn. Mobile giữ phạm vi SV05, không sửa logic backend.
+Cập nhật 29/11/2026 theo develop `847a63c`, có Sync API SV03 từ `9c1581b`. API Work Order cũ vẫn giữ các trường bắt buộc đang dùng; mobile không sửa logic backend.
 
 ## Xác thực và dữ liệu trả về
 
@@ -64,21 +64,22 @@ IN_PROGRESS → COMPLETED. Còn yêu cầu vật tư PENDING thì bị chặn. Q
 
 ## Database và kiểm thử
 
-Database thử `smart_cmms_mobile_dev` đã được sao lưu và áp dụng 3 migration Work Order trong đợt tuần 3: status_history → material_requests → work_order_completion. Lượt cập nhật 28/11 chưa nâng cấp database. Backend mới cần thêm migration lịch sử/schema và PM, rồi chuẩn hóa enum/role sau cùng theo [hướng dẫn demo](../HUONG_DAN_DEMO.md). Script `prepare_week3_backend.mjs` chỉ hỗ trợ ba migration cũ, không phải công cụ nâng cấp đầy đủ cho backend mới; không chạy lại sau bước chuẩn hóa.
+Database riêng `smart_cmms_mobile_dev` đã được sao lưu và nâng cấp ngày 29/11 bằng migration nhóm: Work Order → schema/lịch sử → PM → chuẩn hóa enum/role → Sync/Reports/Notifications 28/11. Công cụ `prepare_sync_backend.mjs` kiểm tra đúng database/localhost và giữ backup trước khi chạy; không phát lại migration cũ sau chuẩn hóa.
 
 `verify_work_orders_api.mjs` kiểm tra API thật bằng dữ liệu SV05, tạo fixture cho Android. `verify_android_work_orders_live.mjs` kiểm tra APK mặc định, có thao tác Admin riêng để mô phỏng duyệt kho. Các kết quả nằm trong `mobile/build/verification/`, không chứa mật khẩu/token.
 
-## Tuần 4: hàng đợi cục bộ và phần cần chốt với SV03
+## Tuần 4–5: hợp đồng Sync API đã tích hợp
 
-Kiểm tra ngày 28/11/2026: cả develop `8957711` và nhánh SV03 `b27e2af` vẫn chỉ có README Sync. Bảng SQL và Swagger tag không phải API thực thi. Chưa có endpoint batch để xác minh gửi thật, chống xử lý lặp UUID hoặc phản hồi xung đột. Cần SV03 cung cấp implementation và ví dụ request/response trước khi chốt phần tuần 4–5.
+`POST /api/v1/sync/batch` nhận `{operations: [...]}`, từ 1 đến 50 thao tác, chỉ TECHNICIAN. Mobile gửi lần lượt một thao tác mỗi request để không gửi tiếp thao tác phụ thuộc khi bước trước còn lỗi tạm thời. HTTP 200 vẫn phải đọc kết quả từng thao tác.
 
-SQLite và hàng đợi cục bộ đã có. Đây là định dạng nội bộ, chưa phải DTO chính thức của `POST /sync/batch`: UUID, loại thao tác, công việc, payload, thời điểm UTC, thứ tự lưu và UUID phụ thuộc trước đó. Các loại hiện có: START_WORK_ORDER, RESUME_WORK_ORDER, PAUSE_WORK_ORDER, REQUEST_MATERIALS, CANCEL_MATERIAL_REQUEST, COMPLETE_WORK_ORDER.
+Mỗi operation có `operationUuid`, `type`, `targetId` (UUID Work Order), `occurredAt` UTC, `payload` và `expectedSequence` hoặc `dependsOn`. `syncSequence` lấy từ GET chi tiết Work Order là phiên bản thật; `baseFetchedAt` chỉ là thời điểm tải và không dùng làm phiên bản.
 
-- PENDING chỉ xác nhận đã lưu trên điện thoại. Chưa có đường gửi thật, không tự đổi sang SYNCED và không phát lại qua API cũ. Hoàn thành cục bộ vẫn ghi Chờ đồng bộ.
-- Bản ghi giữ trạng thái nền và thời điểm tải về để đối chiếu. `baseFetchedAt` là giờ nhận dữ liệu trên máy, không phải version của server.
-- Cần chốt tên trường UUID/payload, giới hạn batch, kết quả từng thao tác, chống xử lý UUID lặp, thứ tự/phụ thuộc, lỗi/xung đột và quy tắc retry.
-- Cần chốt ánh xạ UUID yêu cầu vật tư offline sang ID server để hủy/tham chiếu. Giữ quy trình thủ kho duyệt và xuất kho nguyên tử; không dùng USE_PART để bỏ qua duyệt.
-- Cần chốt cách dùng thời điểm offline khi tính giờ sửa, thay đổi phân công/trạng thái trong lúc mất mạng và JWT hết hạn khi gửi.
+- START_WORK_ORDER/RESUME_WORK_ORDER gửi payload `{}`; PAUSE_WORK_ORDER gửi `{reason}`; COMPLETE_WORK_ORDER gửi `{rootCause,solution,completionNotes}`.
+- REQUEST_MATERIALS gửi `{items:[{partId,quantity}],notes}`. CANCEL_MATERIAL_REQUEST gửi `{requestId,reason}` hoặc `{requestOperationUuid,reason}` cho yêu cầu tạo offline. Metadata hiển thị/cache không đi vào DTO.
+- Lưu nguyên request trước HTTP. Gửi lại cùng UUID/request để nhận receipt `replayed`; không đổi phiên bản hoặc tạo UUID mới khi mất phản hồi. Backend dùng `occurredAt` cho lịch sử/giờ sửa; giờ sai hoặc phiên bản cũ có thể bị từ chối.
+- Kết quả `{results:[{operationUuid,status,retryable,...}]}`: SYNCED có `targetId`, `sequence`, `data`; CONFLICT/FAILED có `code`, `error`. Mobile xác minh receipt khớp UUID trước khi cập nhật SQLite.
+- Lỗi mạng/5xx/kết quả chưa rõ giữ FAILED có thể thử lại. `TEMPORARY_FAILURE`/`DEPENDENCY_PENDING` thử lại cùng request. Lỗi cuối cùng chặn cả chuỗi của công việc đó; công việc độc lập vẫn được gửi. 401/403 của toàn request dừng phiên; HTTP_403 trong kết quả operation báo xung đột phân công.
+- Sau khi chuỗi thành công, tải lại công việc và vật tư; thay cache/projection trong transaction. Xử lý xung đột bằng xác nhận lấy dữ liệu máy chủ, lưu nguyên lịch sử thao tác/báo cáo; không tự ghi đè máy chủ.
 - POST online chưa rõ kết quả không tự chuyển thành thao tác hàng đợi mới. Bản nháp được đánh dấu cần kiểm tra trước khi gửi HTTP; đọc cache không mở khóa gửi tiếp. Yêu cầu offline được ghi cùng việc xóa vật tư đang soạn trong một transaction, tránh khôi phục lại bản nháp đã gửi khi app đóng giữa chừng.
 
 iOS và điện thoại thật vẫn cần kiểm thử. Bản web và Work Order mẫu không dùng lớp lưu trữ Work Order SQLite này.
