@@ -1,3 +1,4 @@
+import { reliability } from '../reports/reliability';
 import {
   Injectable,
   NotFoundException,
@@ -219,6 +220,9 @@ export class AssetsService {
       const asset = await manager.findOne(Asset, { where: { id, isActive: true }, lock: { mode: 'pessimistic_write' } });
       if (!asset) throw new NotFoundException('Asset not found');
       await this.checkOperational(manager, id, dto.status);
+      if (dto.operatingHours !== undefined && Number(dto.operatingHours) !== Number(asset.operatingHours)) {
+        throw new ConflictException('Update operating hours through a reading/import; do not bypass meter history');
+      }
       if (Object.keys(dto).length) await manager.update(Asset, id, dto);
       return manager.findOneByOrFail(Asset, { id });
     });
@@ -267,7 +271,7 @@ export class AssetsService {
     );
 
     const failuresCount = failureLogs.length;
-    const mttr = failuresCount > 0 ? Number((totalRepairHours / failuresCount).toFixed(2)) : 0;
+    const mttr = reliability(failuresCount, totalRepairHours, null).mttrHours;
 
     const result = {
       success: true,
@@ -398,8 +402,7 @@ export class AssetsService {
       0,
     );
     const failureCount = failureLogs.length;
-    const mttrHours = failureCount > 0 ? Number((totalRepairHours / failureCount).toFixed(2)) : 0;
-    const mtbfHours = failureCount > 0 ? Number((currentOperatingHours / failureCount).toFixed(2)) : currentOperatingHours;
+    const metrics = reliability(failureCount, totalRepairHours, currentOperatingHours);
 
     const overduePartsCount = periodicReplacementParts.filter((p) => p.maintenanceStatus === 'OVERDUE').length;
     const dueSoonPartsCount = periodicReplacementParts.filter((p) => p.maintenanceStatus === 'DUE_SOON').length;
@@ -433,8 +436,7 @@ export class AssetsService {
       },
       maintenanceOverview: {
         totalFailures: failureCount,
-        mttrHours,
-        mtbfHours,
+        ...metrics,
         overduePartsCount,
         dueSoonPartsCount,
         hasUrgentMaintenance: overduePartsCount > 0 || asset.status === AssetStatus.DOWN,

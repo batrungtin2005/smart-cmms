@@ -1,3 +1,7 @@
+import { refreshReliabilityCache } from '../reports/reliability';
+import { lockPm } from "../schedules/pm.types";
+import { acceptPmWorkOrder, cancelPmWorkOrder } from "../schedules/pm-lifecycle";
+import { MaintenanceSchedule } from "../schedules/entities/maintenance-schedule.entity";
 import {
   BadRequestException,
   ConflictException,
@@ -52,6 +56,10 @@ export class WorkOrdersService {
     private readonly dataSource: DataSource,
     @Optional() private readonly redis?: RedisService,
   ) {}
+
+  private inTransaction<T>(manager: EntityManager | undefined, work: (m: EntityManager) => Promise<T>): Promise<T> {
+    return manager ? work(manager) : this.dataSource.transaction(work);
+  }
 
   private requireRole(actor: WorkOrderActor, roles: string[]) {
     if (!actor?.id || !roles.includes(actor.role?.name)) {
@@ -131,6 +139,29 @@ export class WorkOrdersService {
     });
     await this.redis?.delByPattern("assets:*");
     return result;
+  }
+
+  // Internal only: scheduler already owns the PM lock, asset lock and caller transaction.
+  async createScheduled(manager: EntityManager, schedule: MaintenanceSchedule, systemUserId: string, technicianId: string | null) {
+    const id = randomUUID();
+    const wo = manager.create(WorkOrder, {
+      id, workOrderCode: `WO-${new Date().getUTCFullYear()}-${id}`,
+      assetId: schedule.assetId, scheduleId: schedule.id, createdById: systemUserId,
+      title: schedule.title, description: schedule.description,
+      type: WorkOrderType.PREVENTIVE, priority: schedule.priority,
+      status: WorkOrderStatus.OPEN, assignedTechnicianId: null,
+      scheduledStartDate: schedule.nextDueDate ?? null,
+    });
+    await manager.save(WorkOrder, wo);
+    const actor = { id: systemUserId, role: { name: "SYSTEM" } };
+    await this.recordStatus(manager, wo, null, actor, "Created automatically by maintenance schedule");
+    if (technicianId) {
+      wo.status = WorkOrderStatus.ASSIGNED;
+      wo.assignedTechnicianId = technicianId;
+      await manager.save(WorkOrder, wo);
+      await this.recordStatus(manager, wo, WorkOrderStatus.OPEN, actor, "Assigned to the least-loaded active technician");
+    }
+    return wo;
   }
 
   findAll(query: QueryWorkOrdersDto, actor: WorkOrderActor) {
@@ -246,12 +277,13 @@ export class WorkOrdersService {
       .where("history.workOrderId = :id", { id })
       .orderBy("history.sequence", "ASC")
       .getMany();
-    return { ...workOrder, parts, statusHistory };
+    return { ...workOrder, parts, statusHistory, syncSequence: statusHistory[statusHistory.length - 1]?.sequence ?? 0 };
   }
 
   async assign(id: string, dto: AssignWorkOrderDto, actor: WorkOrderActor) {
     this.requireManager(actor);
     return this.dataSource.transaction(async (manager) => {
+      await lockPm(manager);
       const workOrder = await manager.findOne(WorkOrder, {
         where: { id },
         lock: { mode: "pessimistic_write" },
@@ -383,11 +415,12 @@ export class WorkOrdersService {
     }
   }
 
-  async complete(id: string, dto: CompleteWorkOrderDto, actor: WorkOrderActor) {
+  async complete(id: string, dto: CompleteWorkOrderDto, actor: WorkOrderActor, transaction?: EntityManager, occurredAt?: Date) {
     this.requireRole(actor, ["TECHNICIAN"]);
     if (!dto.rootCause?.trim() || !dto.solution?.trim())
       throw new BadRequestException("rootCause and solution are required");
-    const result = await this.dataSource.transaction(async (manager) => {
+    const result = await this.inTransaction(transaction, async (manager) => {
+      await lockPm(manager);
       const wo = await manager.findOne(WorkOrder, {
         where: { id },
         lock: { mode: "pessimistic_write" },
@@ -398,7 +431,7 @@ export class WorkOrdersService {
         throw new ConflictException("Only IN_PROGRESS orders can be completed");
       const asset = await this.lockAsset(manager, wo.assetId);
       await this.requireNoPendingMaterials(manager, id);
-      const now = new Date();
+      const now = occurredAt ?? new Date();
       if (wo.breakdownTime && now < wo.breakdownTime)
         throw new ConflictException("Invalid breakdown time");
       const events = await manager.find(WorkOrderStatusHistory, {
@@ -427,7 +460,7 @@ export class WorkOrdersService {
       await this.refreshAssetStatus(manager, asset, false);
       return this.detail(id, actor, manager);
     });
-    await this.redis?.delByPattern("assets:*");
+    if (!transaction) await this.redis?.delByPattern("assets:*");
     return result;
   }
 
@@ -441,6 +474,7 @@ export class WorkOrdersService {
         "Decision and verificationNotes are required",
       );
     const result = await this.dataSource.transaction(async (manager) => {
+      await lockPm(manager);
       const wo = await manager.findOne(WorkOrder, {
         where: { id },
         lock: { mode: "pessimistic_write" },
@@ -464,6 +498,7 @@ export class WorkOrdersService {
           throw new ConflictException(
             "A maintenance history already exists for this work order; reconcile legacy data first",
           );
+        await acceptPmWorkOrder(manager, wo, now, dto.meterReadingId);
         wo.status = WorkOrderStatus.CLOSED;
         wo.verifiedAt = now;
         wo.verifiedById = actor.id;
@@ -538,26 +573,20 @@ export class WorkOrdersService {
         performedById: wo.assignedTechnicianId,
       }),
     );
-    await manager.query(
-      `WITH metrics AS (
-      SELECT count(*)::int AS failures, COALESCE(sum(actual_repair_time_hours), 0) AS repair,
-        max(breakdown_time) AS last_failure FROM asset_maintenance_history
-      WHERE asset_id = $1 AND is_failure_counted = true
-    ) UPDATE assets SET total_failures = metrics.failures, total_repair_time_hours = metrics.repair,
-      cached_mttr_hours = CASE WHEN metrics.failures > 0 THEN metrics.repair / metrics.failures ELSE 0 END,
-      cached_mtbf_hours = CASE WHEN metrics.failures > 0 THEN operating_hours / metrics.failures ELSE operating_hours END,
-      last_failure_date = metrics.last_failure, metrics_last_updated_at = now(), updated_at = now()
-      FROM metrics WHERE id = $1`,
-      [asset.id],
-    );
+    await refreshReliabilityCache(manager, asset.id);
   }
 
   async changeStatus(
     id: string,
     dto: ChangeWorkOrderStatusDto,
     actor: WorkOrderActor,
+    transaction?: EntityManager,
+    occurredAt?: Date,
   ) {
     const cancelling = dto.status === WorkOrderStatus.CANCELLED;
+    if (!cancelling && (dto.scheduleAction || dto.deferDate || dto.deferHours !== undefined || dto.deferUntil)) {
+      throw new BadRequestException("Schedule cancellation fields require CANCELLED status");
+    }
     this.requireRole(
       actor,
       cancelling ? ["ADMIN", "MAINTENANCE_MANAGER"] : ["TECHNICIAN"],
@@ -577,7 +606,8 @@ export class WorkOrdersService {
     ) {
       throw new BadRequestException("Phải nhập lý do tạm dừng hoặc hủy");
     }
-    const result = await this.dataSource.transaction(async (manager) => {
+    const result = await this.inTransaction(transaction, async (manager) => {
+      await lockPm(manager);
       const workOrder = await manager.findOne(WorkOrder, {
         where: { id },
         lock: { mode: "pessimistic_write" },
@@ -609,7 +639,8 @@ export class WorkOrdersService {
       ) {
         throw new ConflictException("Asset is inactive or decommissioned");
       }
-      const now = new Date();
+      const now = occurredAt ?? new Date();
+      if (cancelling) await cancelPmWorkOrder(manager, workOrder, dto, now);
       const previousStatus = workOrder.status;
       if (dto.status === WorkOrderStatus.IN_PROGRESS && !workOrder.startTime) {
         workOrder.startTime = now;
@@ -628,7 +659,7 @@ export class WorkOrdersService {
       await this.refreshAssetStatus(manager, asset, cancelling);
       return this.detail(id, actor, manager);
     });
-    await this.redis?.delByPattern("assets:*");
+    if (!transaction) await this.redis?.delByPattern("assets:*");
     return result;
   }
 }

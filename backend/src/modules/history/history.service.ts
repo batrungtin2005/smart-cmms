@@ -1,3 +1,4 @@
+import { reliability, refreshReliabilityCache } from '../reports/reliability';
 import { WorkOrder } from '../work-orders/entities/work-order.entity';
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -106,21 +107,90 @@ export class HistoryService {
         asset.totalRepairTimeHours =
           Number(asset.totalRepairTimeHours || 0) + Number(calculatedRepairTime);
         asset.lastFailureDate = dto.breakdownTime || new Date();
-        asset.status = dto.statusAfter || AssetStatus.OPERATIONAL;
-
-        // Cập nhật chỉ số MTTR & MTBF lưu trữ
-        const failures = await historyRepo.find({ where: { assetId: asset.id, isFailureCounted: true } });
-        const repair = failures.reduce((sum, row) => sum + Number(row.actualRepairTimeHours), 0);
-        const metrics = { mttrHours: failures.length ? repair / failures.length : 0,
-          mtbfHours: failures.length ? Number(asset.operatingHours) / failures.length : Number(asset.operatingHours) };
-        asset.cachedMttrHours = metrics.mttrHours;
-        asset.cachedMtbfHours = metrics.mtbfHours;
-        asset.metricsLastUpdatedAt = new Date();
+        // RÀNG BUỘC KIẾN TRÚC: Module History CHỈ làm nhiệm vụ ghi nhận lịch sử,
+        // TUYỆT ĐỐI KHÔNG tự ý cập nhật hay thay đổi status của Asset.
 
         await assetRepo.save(asset);
+        await refreshReliabilityCache(manager, asset.id);
       }
 
       return savedLog;
+    });
+  }
+
+  /**
+   * Tự động ghi nhật ký từ các Domain Events (Bảo trì, Sửa chữa, Thay thế)
+   * RÀNG BUỘC CỐT LÕI: CHỈ ghi nhận lịch sử chi tiết, TUYỆT ĐỐI KHÔNG tự ý cập nhật status của Asset.
+   */
+  async recordEventHistory(dto: {
+    assetId: string;
+    workOrderId?: string | null;
+    eventType: MaintenanceEventType;
+    title: string;
+    description?: string;
+    performedById?: string | null;
+    partsReplaced?: Array<{
+      partId: string;
+      partCode: string;
+      partName: string;
+      quantity: number;
+      unitPrice: number;
+      totalPrice: number;
+    }>;
+    costParts?: number;
+    costLabor?: number;
+    totalCost?: number;
+    breakdownTime?: Date;
+    repairStartTime?: Date;
+    repairEndTime?: Date;
+    downtimeHours?: number;
+    actualRepairTimeHours?: number;
+    operatingHoursAtFailure?: number;
+    failureCause?: string;
+    actionTaken?: string;
+    isFailureCounted?: boolean;
+  }): Promise<AssetHistory> {
+    return this.assetRepo.manager.transaction(async manager => {
+      const asset = await manager.findOne(Asset, { where: { id: dto.assetId }, lock: { mode: 'pessimistic_write' } });
+      if (!asset) {
+        throw new NotFoundException(`Không tìm thấy thiết bị với ID: ${dto.assetId}`);
+      }
+
+      const historyRecord = manager.create(AssetHistory, {
+        assetId: asset.id,
+        workOrderId: dto.workOrderId || null,
+        eventType: dto.eventType,
+        title: dto.title,
+        description: dto.description || null,
+        breakdownTime: dto.breakdownTime || null,
+        repairStartTime: dto.repairStartTime || null,
+        repairEndTime: dto.repairEndTime || null,
+        downtimeHours: dto.downtimeHours || 0,
+        actualRepairTimeHours: dto.actualRepairTimeHours || 0,
+        operatingHoursAtFailure:
+          dto.operatingHoursAtFailure !== undefined
+            ? dto.operatingHoursAtFailure
+            : Number(asset.operatingHours || 0),
+        isFailureCounted:
+          dto.isFailureCounted !== undefined
+            ? dto.isFailureCounted
+            : dto.eventType === MaintenanceEventType.BREAKDOWN,
+        failureCause: dto.failureCause || null,
+        actionTaken: dto.actionTaken || null,
+        statusBefore: asset.status,
+        statusAfter: asset.status, // Giữ nguyên trạng thái hiện tại của asset, TUYỆT ĐỐI KHÔNG ĐỔI
+        partsReplaced: dto.partsReplaced || [],
+        costParts: dto.costParts || 0,
+        costLabor: dto.costLabor || 0,
+        totalCost:
+          dto.totalCost ||
+          Number(dto.costParts || 0) + Number(dto.costLabor || 0),
+        performedById: dto.performedById || null,
+      });
+
+      const saved = await manager.save(AssetHistory, historyRecord);
+      if (saved.isFailureCounted) await refreshReliabilityCache(manager, asset.id);
+      return saved;
     });
   }
 
@@ -148,25 +218,7 @@ export class HistoryService {
       (sum, log) => sum + Number(log.actualRepairTimeHours || 0),
       0,
     );
-    const mttrHours =
-      failureCount > 0 ? Number((totalRepairTimeHours / failureCount).toFixed(2)) : 0;
-
-    // 2. Tính MTBF (Mean Time Between Failures):
-    // MTBF = Tổng giờ hoạt động của máy (Operating Hours) / Số lần hỏng hóc
     const totalOperatingHours = Number(asset.operatingHours || 0);
-    const mtbfHours =
-      failureCount > 0
-        ? Number((totalOperatingHours / failureCount).toFixed(2))
-        : totalOperatingHours;
-
-    // 3. Tính độ khả dụng (Availability - A):
-    // Availability = MTBF / (MTBF + MTTR) * 100%
-    let availabilityPercentage = 100;
-    if (mtbfHours + mttrHours > 0) {
-      availabilityPercentage = Number(
-        ((mtbfHours / (mtbfHours + mttrHours)) * 100).toFixed(2),
-      );
-    }
 
     // Tổng thời gian ngừng máy (Total Downtime)
     const totalDowntimeHours = failureLogs.reduce(
@@ -182,9 +234,7 @@ export class HistoryService {
       totalFailures: failureCount,
       totalRepairTimeHours: Number(totalRepairTimeHours.toFixed(2)),
       totalDowntimeHours: Number(totalDowntimeHours.toFixed(2)),
-      mttrHours,               // Chỉ số MTTR (Giờ / lần sửa)
-      mtbfHours,               // Chỉ số MTBF (Giờ hoạt động / lần hỏng)
-      availabilityPercentage,  // Độ khả dụng (%)
+      ...reliability(failureCount, totalRepairTimeHours, totalOperatingHours),
       failureHistorySummary: failureLogs.map((log) => ({
         id: log.id,
         title: log.title,
@@ -235,14 +285,6 @@ export class HistoryService {
         0,
       );
 
-      const mttr = failureCount > 0 ? Number((totalRepairTime / failureCount).toFixed(2)) : 0;
-      const mtbf = failureCount > 0 ? Number((opHours / failureCount).toFixed(2)) : opHours;
-
-      let availability = 100.0;
-      if (failureCount > 0 && mtbf + mttr > 0) {
-        availability = Number(((mtbf / (mtbf + mttr)) * 100).toFixed(2));
-      }
-
       const lastFailureLog = failures.sort(
         (a, b) =>
           new Date(b.breakdownTime || b.createdAt).getTime() -
@@ -260,9 +302,7 @@ export class HistoryService {
         totalFailures: failureCount,
         totalRepairTimeHours: Number(totalRepairTime.toFixed(2)),
         totalDowntimeHours: Number(totalDowntime.toFixed(2)),
-        mttrHours: mttr,
-        mtbfHours: mtbf,
-        availabilityPercentage: availability,
+        ...reliability(failureCount, totalRepairTime, opHours),
         lastFailureDate: lastFailureLog
           ? lastFailureLog.breakdownTime || lastFailureLog.createdAt
           : null,
