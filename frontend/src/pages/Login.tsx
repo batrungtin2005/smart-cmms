@@ -1,14 +1,40 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import apiClient from "../services/api-client";
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    navigate("/");
+    setErrorMsg("");
+    setLoading(true);
+    try {
+      const loginData: any = await apiClient.post("/auth/login", {
+        email,
+        password,
+      });
+      const token = loginData?.access_token || loginData?.accessToken;
+      if (token) {
+        localStorage.setItem("access_token", token);
+        const meData = await apiClient.get("/auth/me");
+        localStorage.setItem("user_info", JSON.stringify(meData));
+        navigate("/");
+      } else {
+        setErrorMsg("Không nhận được token đăng nhập từ hệ thống.");
+      }
+    } catch (err: any) {
+      setErrorMsg(
+        err.response?.data?.message ||
+          "Sai tài khoản/mật khẩu hoặc chưa kết nối được Backend.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -40,11 +66,26 @@ export default function Login() {
             textAlign: "center",
             color: "#64748b",
             fontSize: "14px",
-            marginBottom: "24px",
+            marginBottom: "20px",
           }}
         >
           Đăng nhập hệ thống Quản trị
         </p>
+
+        {errorMsg && (
+          <div
+            style={{
+              background: "#fee2e2",
+              color: "#b91c1c",
+              padding: "10px",
+              borderRadius: "4px",
+              fontSize: "13px",
+              marginBottom: "16px",
+            }}
+          >
+            {errorMsg}
+          </div>
+        )}
 
         <div style={{ marginBottom: "16px" }}>
           <label
@@ -55,10 +96,10 @@ export default function Login() {
               color: "#334155",
             }}
           >
-            Email / Tên đăng nhập
+            Email
           </label>
           <input
-            type="text"
+            type="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -69,7 +110,7 @@ export default function Login() {
               border: "1px solid #cbd5e1",
               boxSizing: "border-box",
             }}
-            placeholder="admin@smartcmms.com"
+            placeholder="admin@zentech.vn"
           />
         </div>
 
@@ -102,6 +143,7 @@ export default function Login() {
 
         <button
           type="submit"
+          disabled={loading}
           style={{
             width: "100%",
             padding: "10px",
@@ -113,7 +155,7 @@ export default function Login() {
             fontWeight: "bold",
           }}
         >
-          Đăng nhập
+          {loading ? "Đang xác thực..." : "Đăng nhập"}
         </button>
       </form>
     </div>
