@@ -3,12 +3,37 @@ import '../../auth/data/token_store.dart';
 import '../domain/asset_details.dart';
 import '../domain/asset_identifier.dart';
 import '../domain/asset_repository.dart';
+import '../domain/asset_history.dart';
+import 'asset_history_codec.dart';
 
 class AssetRepositoryImpl implements AssetRepository {
   const AssetRepositoryImpl({required this.api, required this.tokens});
 
   final ApiClient api;
   final TokenStore tokens;
+
+  @override
+  Future<AssetMaintenanceHistory> history(String assetId,
+      {bool refresh = false}) async {
+    final token = await tokens.read();
+    if (token == null || token.isEmpty) {
+      throw const ApiException(
+          'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+          statusCode: 401);
+    }
+    try {
+      final data = await api
+          .get('assets/${Uri.encodeComponent(assetId)}/history', token: token);
+      return decodeAssetHistory(data, assetId);
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) {
+        throw const ApiException(
+            'Không tìm thấy thiết bị để xem lịch sử bảo trì.',
+            statusCode: 404);
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<AssetDetails> lookup(AssetIdentifier identifier) async {
