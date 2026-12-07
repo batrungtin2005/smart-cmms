@@ -7,10 +7,12 @@ import 'package:smart_cmms_mobile/core/network/api_client.dart';
 import 'package:smart_cmms_mobile/features/assets/domain/asset_details.dart';
 import 'package:smart_cmms_mobile/features/assets/presentation/asset_details_view.dart';
 import 'package:smart_cmms_mobile/features/assets/presentation/qr_camera_view.dart';
+import 'package:smart_cmms_mobile/features/assets/data/asset_history_codec.dart';
 
 import 'support/asset_fixtures.dart';
 import 'support/auth_fixtures.dart';
 import 'support/work_order_fixtures.dart';
+import 'support/asset_history_fixtures.dart';
 
 void main() {
   late FakeAuthRepository auth;
@@ -58,6 +60,71 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Xin chào, ${technician.fullName}'), findsOneWidget);
+  });
+  testWidgets(
+      'QR detail loads complete history by asset UUID and expands beyond the five-entry preview',
+      (tester) async {
+    assets.historyResult = decodeAssetHistory(historyJson(count: 12), assetId);
+    await open(tester);
+    scan(qrPayload);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(assets.historyCalls, 1);
+    expect(assets.lastHistoryAssetId, assetId);
+    expect(find.text('Tổng cộng 12 sự kiện'), findsOneWidget);
+    await tester.ensureVisible(find.text('Bảo trì lần 12'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bảo trì lần 12'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cách xử lý: Đã thay vòng bi'), findsOneWidget);
+    expect(find.text('Thực hiện: Kỹ thuật viên bảo trì'), findsOneWidget);
+    expect(find.text('Vòng bi (PART-001): Số lượng 2'), findsOneWidget);
+    await tester.ensureVisible(find.text('Xem thêm lịch sử (10/12)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xem thêm lịch sử (10/12)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bảo trì lần 1'), findsOneWidget);
+    expect(assets.historyCalls, 1);
+    expect(assets.calls, 1);
+  });
+  testWidgets(
+      'History failure can retry without losing asset detail or scanning again',
+      (tester) async {
+    assets.historyError =
+        const ApiException('Lịch sử tạm thời lỗi', statusCode: 500);
+    await open(tester);
+    scan(qrPayload);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.byType(AssetDetailsView), findsOneWidget);
+    expect(find.text('Lịch sử tạm thời lỗi'), findsOneWidget);
+    assets.historyError = null;
+    await tester.ensureVisible(find.text('Thử lại lịch sử'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Thử lại lịch sử'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tổng cộng 1 sự kiện'), findsOneWidget);
+    expect(assets.calls, 1);
+    expect(assets.historyCalls, 2);
+  });
+  testWidgets(
+      'A history-only 401 closes protected QR detail and returns to login',
+      (tester) async {
+    assets.historyError =
+        const ApiException('Expired history token', statusCode: 401);
+    await open(tester);
+    scan(qrPayload);
+    await tester.pumpAndSettle();
+    if (find.byType(ListView).evaluate().isNotEmpty &&
+        find.byType(AssetDetailsView).evaluate().isNotEmpty) {
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+    }
+    expect(auth.signOutCalls, 1);
+    expect(find.text('ĐĂNG NHẬP'), findsOneWidget);
+    expect(find.byType(AssetDetailsView), findsNothing);
   });
   testWidgets('Invalid scan shows recovery without making a request',
       (tester) async {

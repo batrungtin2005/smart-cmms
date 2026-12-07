@@ -6,10 +6,14 @@ import '../domain/asset_details.dart';
 
 class AssetDetailsView extends StatelessWidget {
   const AssetDetailsView(
-      {super.key, required this.asset, required this.onScanAgain});
+      {super.key,
+      required this.asset,
+      required this.onScanAgain,
+      required this.historySection});
 
   final AssetDetails asset;
   final VoidCallback onScanAgain;
+  final Widget historySection;
 
   static const _statuses = {
     'OPERATIONAL': 'Đang hoạt động',
@@ -23,15 +27,6 @@ class AssetDetailsView extends StatelessWidget {
     'MEDIUM': 'Trung bình',
     'LOW': 'Thấp',
   };
-  static const _events = {
-    'BREAKDOWN': 'Sự cố',
-    'CORRECTIVE_REPAIR': 'Sửa chữa',
-    'PREVENTIVE_MAINTENANCE': 'Bảo trì định kỳ',
-    'INSPECTION': 'Kiểm tra',
-    'PART_REPLACEMENT': 'Thay phụ tùng',
-    'CALIBRATION': 'Hiệu chuẩn',
-  };
-
   String _date(DateTime value) {
     final local = value.toLocal();
     return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
@@ -104,28 +99,7 @@ class AssetDetailsView extends StatelessWidget {
                               ? jsonEncode(entry.value)
                               : entry.value?.toString()))
                       .toList()),
-          _section(
-              'Lịch sử bảo trì gần nhất',
-              asset.recentHistory.isEmpty
-                  ? [const Text('Chưa có lịch sử bảo trì.')]
-                  : asset.recentHistory
-                      .map((entry) => Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(entry.title,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600)),
-                                  Text(
-                                      '${_events[entry.eventType] ?? 'Bảo trì'} · ${_date(entry.createdAt)}'),
-                                  if (entry.actionTaken != null)
-                                    Text(entry.actionTaken!),
-                                  if (entry.performedBy != null)
-                                    Text('Thực hiện: ${entry.performedBy}'),
-                                ]),
-                          ))
-                      .toList()),
+          historySection,
           const SizedBox(height: 12),
           FilledButton.icon(
               onPressed: onScanAgain,
