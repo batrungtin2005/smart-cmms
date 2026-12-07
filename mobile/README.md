@@ -2,7 +2,21 @@
 **Phụ trách chính:** SV05 (Mobile Engineer)  
 **Đối tượng sử dụng:** Kỹ thuật viên bảo trì hiện trường (Field Technicians)
 
-Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–5](docs/SV05_TIEN_DO.md).
+Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–6](docs/SV05_TIEN_DO.md).
+
+## Tuần 6 — Thứ Hai 07/12: lịch sử bảo trì sau quét QR
+
+Nhánh `feat/sv05-asset-history`, tạo từ develop `d5209d6` theo [kế hoạch của lead](../docs/06_ke_hoach_task_tuan_6_theo_ngay.md). Tác giả Git đã được cấu hình cục bộ đúng tài khoản; các commit mới dùng `Thanhhuy2005`.
+
+Sau khi xác minh mã QR/nhập mã, màn hình thiết bị gọi thêm `GET /api/v1/assets/:id/history` bằng Bearer token. Hiển thị toàn bộ dòng thời gian, mở chi tiết người thực hiện, nguyên nhân/cách xử lý, phiếu công việc, giờ sửa/dừng máy và phụ tùng đã thay. Các chỉ số tổng hợp dùng giá trị backend cung cấp; MTTR thiếu dữ liệu được hiển thị rõ.
+
+Endpoint hiện trả toàn bộ danh sách. App hiển thị 10 sự kiện mỗi lượt và nút Xem thêm; có tải lại, trạng thái đang tải, rỗng, lỗi/thử lại. Lỗi lịch sử không làm mất thông tin thiết bị. Đây là dữ liệu đầy đủ, tách khỏi bản tóm tắt tối đa 5 sự kiện của API inspect.
+
+Lịch sử đã tải được lưu SQLite theo tài khoản, môi trường API và UUID thiết bị, có thời điểm tải khi xem offline. Cache chỉ chứa trường cần hiển thị; lỗi quyền/phiên không dùng lại lịch sử cũ. Không cần đổi schema SQLite.
+
+Demo và kiểm tra API thật xem [HUONG_DAN_DEMO.md](HUONG_DAN_DEMO.md). APK ngày 29/11 là minh chứng tuần 1–5; để dùng lịch sử mới cần chạy/build từ source nhánh này. Kiểm thử 300 máy, nâng cấp CONFLICT và đóng gói APK trên máy thật thuộc các ngày sau trong kế hoạch.
+
+Kiểm tra ngày 07/12: analyzer không có vấn đề, **162 unit/widget tests đạt**; kiểm tra endpoint thật đạt **5 nhóm**, repository Flutter + HTTP thật + SQLite đạt **1 luồng/5 kiểm tra** trên database mobile riêng (15 sự kiện so với preview 5). Các test live cần opt-in, xem lệnh trong hướng dẫn demo.
 
 ---
 
