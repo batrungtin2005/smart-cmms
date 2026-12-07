@@ -1,10 +1,10 @@
-# Demo mobile tuần 1–5 bằng API thật
+# Demo mobile tuần 1–6 bằng API thật
 
 Dành cho máy Windows hiện tại. Dùng PowerShell trong VS Code; mở Docker Desktop trước.
 
 ## 1. Bật backend
 
-Đã lấy develop `847a63c` có Sync API ngày 29/11/2026. Database riêng trên máy này đã được sao lưu và nâng cấp. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
+Nhánh tính năng hôm nay: `feat/sv05-asset-history`, tạo từ develop `d5209d6` ngày 07/12/2026. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
 
 ```powershell
 cd D:\Tuan3
@@ -36,22 +36,22 @@ $qr = 'D:\Tuan3\mobile\build\verification\asset-qr-camera.png'
 
 Chờ Android khởi động xong. Máy 8 GB RAM nên build APK xong rồi mới mở giả lập.
 
-## 3. Cài APK gọi API thật
+## 3. Chạy source mới gọi API thật
 
-Trong terminal khác:
-
-```powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-& $adb -s emulator-5554 install -r 'D:\Tuan3\mobile\build\app\outputs\flutter-apk\app-debug.apk'
-& $adb -s emulator-5554 shell am start -n com.example.smart_cmms_mobile/.MainActivity
-```
-
-Nếu sửa code và cần chạy bản mới, thay bước cài APK bằng:
+Trong terminal khác, dùng cách này sau khi cập nhật source hoặc đổi nhánh:
 
 ```powershell
 cd D:\Tuan3\mobile
 flutter pub get
 flutter run -d emulator-5554
+```
+
+APK đã build ngày 29/11 chỉ có chức năng tuần 1–5. Khi cần cài APK trực tiếp, build lại từ source mới trước (`flutter build apk --debug` tại `mobile/`), rồi chạy:
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb -s emulator-5554 install -r 'D:\Tuan3\mobile\build\app\outputs\flutter-apk\app-debug.apk'
+& $adb -s emulator-5554 shell am start -n com.example.smart_cmms_mobile/.MainActivity
 ```
 
 ## 4. Bấm thử trên app
@@ -76,6 +76,22 @@ node mobile/tool/approve_mobile_material.mjs
 - Đã chạy đạt toàn luồng trên Android 11/API 30 ngày 15/11/2026, gồm đóng/mở lại app và kiểm tra dữ liệu lưu ở backend. Mỗi lần demo mới, chạy lại lệnh tạo công việc ở bước 1.
 - APK `app-week3-demo.apk` / cờ `WORK_ORDERS_DEMO=true` chỉ dùng dữ liệu trong bộ nhớ, không có bước thủ kho thật. Dùng `app-debug.apk` để trình bày luồng tích hợp.
 - SQLite và hàng đợi đã nối Sync API thật. iOS chưa build/kiểm thử. Chi tiết cài đặt: [README.md](README.md).
+
+## Thứ Hai tuần 6 (07/12): xem lịch sử bảo trì đầy đủ
+
+1. Bật backend ở bước 1. Tại gốc dự án, chạy `node mobile/tool/verify_asset_history_api.mjs` để chuẩn bị 7 bản ghi có nhãn demo trong database riêng và kiểm tra API lịch sử.
+2. Chạy source mới ở bước 3, đăng nhập `mobile_tech`, quét QR hoặc nhập mã `AST-MOBILE-QR-001`.
+3. Kéo xuống **Lịch sử bảo trì**: xem tổng số sự kiện, giờ sửa/dừng máy và MTTR; bấm một sự kiện để xem người thực hiện, cách xử lý, phiếu công việc và phụ tùng nếu có.
+4. Danh sách hiển thị 10 sự kiện mỗi lượt. Bấm **Xem thêm lịch sử** để xem các sự kiện còn lại; **Tải lại lịch sử** để cập nhật.
+5. Sau khi đã tải, tắt mạng giả lập và mở lại app: tra cứu cùng mã vẫn xem được lịch sử đã lưu, kèm thời điểm tải. Thiết bị chưa tải lịch sử đầy đủ sẽ có hướng dẫn kết nối mạng; thông tin thiết bị vẫn xem được.
+
+Kiểm tra luồng Flutter + HTTP thật + SQLite từ `mobile/`:
+
+```powershell
+flutter test test/asset_history_live_test.dart --dart-define=MOBILE_LIVE_ASSET_HISTORY=true
+```
+
+Báo cáo: `mobile/build/verification/asset-history-api-report.json`, `asset-history-live-report.json`. Đây là nhiệm vụ Thứ Hai; kiểm thử 300 thiết bị và đóng gói APK trên máy thật thực hiện theo các ngày tiếp theo của lead.
 
 ## Tuần 4–5: thử mất mạng, mở lại app và đồng bộ thật
 

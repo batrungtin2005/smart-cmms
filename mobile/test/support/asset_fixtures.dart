@@ -1,6 +1,7 @@
 import 'package:smart_cmms_mobile/features/assets/domain/asset_details.dart';
 import 'package:smart_cmms_mobile/features/assets/domain/asset_identifier.dart';
 import 'package:smart_cmms_mobile/features/assets/domain/asset_repository.dart';
+import 'package:smart_cmms_mobile/features/assets/domain/asset_history.dart';
 
 const assetId = '11111111-2222-4333-8444-555555555555';
 const qrPayload =
@@ -63,6 +64,34 @@ class FakeAssetRepository implements AssetRepository {
   AssetIdentifier? lastIdentifier;
   Object? error;
   Future<AssetDetails>? pending;
+  int historyCalls = 0;
+  String? lastHistoryAssetId;
+  Object? historyError;
+  Future<AssetMaintenanceHistory>? pendingHistory;
+  AssetMaintenanceHistory? historyResult;
+  @override
+  Future<AssetMaintenanceHistory> history(String id,
+      {bool refresh = false}) async {
+    historyCalls++;
+    lastHistoryAssetId = id;
+    if (historyError != null) throw historyError!;
+    if (pendingHistory != null) return pendingHistory!;
+    return historyResult ??
+        AssetMaintenanceHistory(
+            assetId: id,
+            timeline: [
+              MaintenanceEntry(
+                  id: 'history-1',
+                  title: 'Kiểm tra bơm',
+                  eventType: 'INSPECTION',
+                  createdAt: DateTime.utc(2026, 1, 20),
+                  actionTaken: 'Vệ sinh lọc',
+                  performedBy: 'Kỹ thuật viên thử nghiệm')
+            ],
+            metrics: const MaintenanceMetrics(
+                totalFailures: 0, totalDowntimeHours: 0, totalRepairHours: 0),
+            loadedAt: DateTime.utc(2026, 1, 20));
+  }
 
   @override
   Future<AssetDetails> lookup(AssetIdentifier identifier) async {

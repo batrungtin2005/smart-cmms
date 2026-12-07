@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../domain/asset_repository.dart';
 import 'asset_details_view.dart';
 import 'asset_lookup_controller.dart';
+import 'asset_history_section.dart';
 import 'qr_camera_view.dart';
 
 class AssetLookupPage extends StatefulWidget {
@@ -87,7 +88,14 @@ class _AssetLookupPageState extends State<AssetLookupPage> {
               ],
             ),
             body: _lookup.asset != null
-                ? AssetDetailsView(asset: _lookup.asset!, onScanAgain: _reset)
+                ? AssetDetailsView(
+                    asset: _lookup.asset!,
+                    onScanAgain: _reset,
+                    historySection: AssetHistorySection(
+                        key: ValueKey(_lookup.asset!.id),
+                        repository: widget.repository,
+                        assetId: _lookup.asset!.id,
+                        onSessionExpired: widget.onSessionExpired))
                 : SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
                     child: Column(
