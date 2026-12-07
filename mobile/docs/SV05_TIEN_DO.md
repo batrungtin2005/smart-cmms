@@ -1,6 +1,18 @@
-# SV05 — Tiến độ mobile tuần 1–5
+# SV05 — Tiến độ mobile tuần 1–6
 
-**Cập nhật:** 29/11/2026. **Nhánh:** `feat/sv05-mobile-app`.
+**Cập nhật:** 07/12/2026. **Nhánh hiện tại:** `feat/sv05-asset-history`.
+
+## Tuần 6 — Thứ Hai 07/12/2026
+
+- Đối chiếu [kế hoạch tuần 6 của lead](../../docs/06_ke_hoach_task_tuan_6_theo_ngay.md). Nhánh task mới tạo từ develop `d5209d6`; cấu hình Git cục bộ đã đặt tên `Thanhhuy2005` và email đã dùng cho tài khoản GitHub.
+- Màn hình sau quét QR/nhập mã gọi đúng `GET /api/v1/assets/:id/history`, hiển thị lịch sử đầy đủ thay cho danh sách tóm tắt 5 sự kiện. Mở từng sự kiện để xem người thực hiện, mô tả/nguyên nhân/cách xử lý, phiếu công việc, giờ sửa/dừng và phụ tùng đã thay; chỉ số tổng hợp đọc từ backend.
+- Có trạng thái tải/rỗng/lỗi, thử lại và tải mới độc lập; lỗi lịch sử vẫn giữ thông tin thiết bị. Hiển thị 10 sự kiện mỗi lượt, nút Xem thêm cho danh sách dài; API hiện chưa phân trang server.
+- SQLite lưu lịch sử theo tài khoản + API + UUID thiết bị và thời điểm tải. Chỉ dùng cache khi thiếu kết nối, không dùng bản tóm tắt làm lịch sử đầy đủ. Dữ liệu quyền/phiên hết hiệu lực được xóa; không lưu raw quan hệ user/work-order vào cache.
+- Công cụ `mobile/tool/verify_asset_history_api.mjs` chỉ tạo 7 bản ghi có nhãn demo, có thể chạy lại, trên `smart_cmms_mobile_dev` ở localhost. Không đổi trạng thái máy hoặc tồn kho; không chạy seed bộ 300 thiết bị trong lượt này.
+- Kiểm tra API thật ngày 07/12 đạt 5 nhóm: fixture riêng, quyền TECHNICIAN và timeline/metrics, danh sách đầy đủ lớn hơn preview, 401/400/404, QR JSON và đọc lặp. Dữ liệu thử hiện có 15 sự kiện, preview 5.
+- `flutter analyze` không có vấn đề; **162 kiểm thử unit/widget đạt** (hai bộ API thật opt-in được bỏ qua trong lượt mặc định). Chạy riêng `asset_history_live_test.dart` với opt-in đạt **1 luồng tích hợp/5 kiểm tra**: QR/HTTP thật, cache chỉ lưu trường hiển thị, mở lại SQLite rồi đọc offline không gọi HTTP, tách tài khoản/môi trường, HTTP 401 xóa lịch sử cũ.
+- Báo cáo mới tại `build/verification/dec07-*`, `asset-history-api-report.json`, `asset-history-live-report.json`; kết quả tuần 1–5 bên dưới thuộc các đợt trước.
+- Các ngày tiếp theo còn theo kế hoạch: Thứ Ba QR 300 thiết bị; Thứ Tư Retry/Discard CONFLICT; Thứ Năm bổ sung bộ widget test lịch sử/CONFLICT; Thứ Bảy APK và Android thật. Ba smoke test QR/lịch sử trong task hôm nay dùng để xác minh chức năng vừa thêm.
 
 ## Tuần 4–5 — đã nối Sync API thật
 

@@ -41,6 +41,16 @@ class MaintenanceEntry {
       {required this.title,
       required this.eventType,
       required this.createdAt,
+      this.id,
+      this.description,
+      this.failureCause,
+      this.workOrderCode,
+      this.breakdownTime,
+      this.repairStartTime,
+      this.repairEndTime,
+      this.actualRepairTimeHours,
+      this.downtimeHours,
+      this.partsReplaced = const [],
       this.actionTaken,
       this.performedBy});
 
@@ -49,4 +59,15 @@ class MaintenanceEntry {
   final DateTime createdAt;
   final String? actionTaken;
   final String? performedBy;
+  final String? id, description, failureCause, workOrderCode;
+  final DateTime? breakdownTime, repairStartTime, repairEndTime;
+  final double? actualRepairTimeHours, downtimeHours;
+  final List<MaintenancePart> partsReplaced;
+}
+
+class MaintenancePart {
+  const MaintenancePart(
+      {required this.code, required this.name, required this.quantity});
+  final String code, name;
+  final double quantity;
 }
