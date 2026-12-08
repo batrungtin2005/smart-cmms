@@ -54,6 +54,7 @@ smart-cmms/
 │   └── pubspec.yaml
 ├── devops/                      # Tài liệu & kịch bản kiểm thử, Docker, CI/CD
 ├── docs/                        # Tài liệu nghiệp vụ & kỹ thuật
+│   ├── 00_srs_dac_ta_yeu_cau.md # Đặc tả yêu cầu phần mềm (SRS)
 │   ├── 01_phan_cong_nhiem_vu.md # Phân công chi tiết từng tuần & RACI Matrix
 │   ├── 02_kien_truc_va_database.md # Thiết kế 10 bảng Database chuẩn & Workflow
 │   ├── 03_quy_trinh_git_va_pr.md# Quy tắc nhánh & Pull Request review
