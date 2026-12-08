@@ -4,7 +4,7 @@ Dành cho máy Windows hiện tại. Dùng PowerShell trong VS Code; mở Docker
 
 ## 1. Bật backend
 
-Nhánh tính năng hôm nay: `feat/sv05-asset-history`, tạo từ develop `d5209d6` ngày 07/12/2026. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
+Nhánh nhiệm vụ Thứ Ba: `test/sv05-qr-300-assets`, tạo từ develop `85d9b9b` ngày 08/12/2026, đã có lịch sử bảo trì của Thứ Hai. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
 
 ```powershell
 cd D:\Tuan3
@@ -91,7 +91,35 @@ Kiểm tra luồng Flutter + HTTP thật + SQLite từ `mobile/`:
 flutter test test/asset_history_live_test.dart --dart-define=MOBILE_LIVE_ASSET_HISTORY=true
 ```
 
-Báo cáo: `mobile/build/verification/asset-history-api-report.json`, `asset-history-live-report.json`. Đây là nhiệm vụ Thứ Hai; kiểm thử 300 thiết bị và đóng gói APK trên máy thật thực hiện theo các ngày tiếp theo của lead.
+Báo cáo: `mobile/build/verification/asset-history-api-report.json`, `asset-history-live-report.json`. Đây là nhiệm vụ Thứ Hai; kiểm thử 300 thiết bị nằm ở mục dưới. Đóng gói APK trên máy thật theo lịch Thứ Bảy của lead.
+
+## Thứ Ba tuần 6 (08/12): đăng nhập và QR 300 thiết bị
+
+Bật backend ở bước 1. Tại gốc dự án:
+
+```powershell
+npm run build:backend
+node mobile/tool/prepare_qr_300_fixture.mjs
+cd mobile
+flutter pub get
+flutter test test/qr_300_live_test.dart --dart-define=MOBILE_LIVE_QR_300=true
+cd ..
+```
+
+Công cụ chỉ dùng database riêng `smart_cmms_mobile_dev` ở localhost: sao lưu trước khi nạp `AST-001` đến `AST-300` bằng hàm seed có sẵn của nhóm; đủ 300 rồi thì dùng lại. Không chạy seed phụ tùng/1.000 Work Order. Flutter kiểm tra đăng nhập thật, dữ liệu của cả 300 mã, mã sai/không tồn tại và đọc lại đủ 300 từ SQLite khi offline.
+
+Muốn xem trên giao diện: chạy source mới ở bước 3, đăng nhập `mobile_tech`, vào QR → **Nhập mã thủ công** → thử `AST-001`, `AST-005`, `AST-006`, `AST-150`, `AST-300`. Ảnh để in/quét thử nằm ở `mobile/build/verification/qr-300-AST-001.png` (và các mã mẫu còn lại).
+
+Kiểm tra tự động bộ giải mã ảnh QR trên Android (cần Flutter/Android SDK và AVD `smart_cmms_api_30_light` của máy này):
+
+```powershell
+# Tại gốc dự án; đóng giả lập trước để build nhẹ hơn.
+.\mobile\tool\verify_qr_300_android.ps1
+```
+
+Script build APK kiểm thử trước, mở giả lập ẩn nếu chưa chạy, dùng `mobile_scanner` đọc đủ 300 ảnh PNG thật từ backend, rồi phục hồi APK demo và giữ dữ liệu app. APK `qr-300-test.apk` chỉ chạy kiểm thử, không dùng để demo giao diện. Nếu build xong và chỉ muốn chạy lại ảnh: thêm `-SkipBuild`.
+
+Kết quả: `mobile/build/verification/qr-300-fixture.json`, `qr-300-live-report.json`, `qr-300-native-report.json`. Dữ liệu thử, APK và báo cáo được Git bỏ qua; không chứa token/mật khẩu. Kiểm tra ảnh trên giả lập chưa thay cho kiểm tra lấy nét/ánh sáng khi quét tem bằng camera điện thoại thật.
 
 ## Tuần 4–5: thử mất mạng, mở lại app và đồng bộ thật
 

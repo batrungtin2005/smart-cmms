@@ -4,6 +4,18 @@
 
 Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–6](docs/SV05_TIEN_DO.md).
 
+## Tuần 6 — Thứ Ba 08/12: kiểm thử QR 300 thiết bị
+
+Nhánh `test/sv05-qr-300-assets`, tạo từ develop `85d9b9b` đã gộp phần lịch sử Thứ Hai. Chỉ bổ sung kiểm thử và tài liệu mobile; dùng nguyên API/seed của nhóm.
+
+- `tool/prepare_qr_300_fixture.mjs`: giới hạn database mobile riêng tại localhost, sao lưu trước khi nạp 300 máy bằng `seedAssets` của backend, kiểm tra đăng nhập và danh sách phân trang, lấy 300 QR JSON/PNG thật. Chạy lại dùng dữ liệu có sẵn, không nạp lại khi đã đủ 300 máy.
+- `test/qr_300_live_test.dart`: opt-in `MOBILE_LIVE_QR_300=true`; chạy chính repository Flutter đăng nhập, khôi phục phiên, tra cứu đủ 300 UUID/mã/thông số/tiếng Việt, kiểm tra mã sai và đọc offline từ SQLite sau khi mở lại.
+- `integration_test/qr_300_images_test.dart`: dùng `mobile_scanner` native giải mã ảnh PNG do backend sinh cho cả 300 máy. Chạy trên Android bằng `tool/verify_qr_300_android.ps1`; chỉ đọc ảnh, không đo điều kiện camera thật.
+
+Lệnh ngắn và cách xem trên app ở [hướng dẫn demo Thứ Ba](HUONG_DAN_DEMO.md#thứ-ba-tuần-6-0812-đăng-nhập-và-qr-300-thiết-bị). Kết quả được ghi riêng trong `build/verification/qr-300-*.json`; credential/token không nằm trong fixture/báo cáo hoặc Git.
+
+Kết quả ngày 08/12: analyzer sạch; **162 unit/widget tests đạt**; API thật + Flutter + SQLite đạt đủ **300 máy online và 300 máy offline**; bộ giải mã native Android 11/API 30 đọc đúng **300/300 ảnh PNG**. Chưa phát hiện lỗi parse cần sửa. Script đã phục hồi APK demo sau kiểm thử; iOS và camera điện thoại thật chưa được kiểm thử trong nhiệm vụ này.
+
 ## Tuần 6 — Thứ Hai 07/12: lịch sử bảo trì sau quét QR
 
 Nhánh `feat/sv05-asset-history`, tạo từ develop `d5209d6` theo [kế hoạch của lead](../docs/06_ke_hoach_task_tuan_6_theo_ngay.md). Tác giả Git đã được cấu hình cục bộ đúng tài khoản; các commit mới dùng `Thanhhuy2005`.
@@ -14,7 +26,7 @@ Endpoint hiện trả toàn bộ danh sách. App hiển thị 10 sự kiện m�
 
 Lịch sử đã tải được lưu SQLite theo tài khoản, môi trường API và UUID thiết bị, có thời điểm tải khi xem offline. Cache chỉ chứa trường cần hiển thị; lỗi quyền/phiên không dùng lại lịch sử cũ. Không cần đổi schema SQLite.
 
-Demo và kiểm tra API thật xem [HUONG_DAN_DEMO.md](HUONG_DAN_DEMO.md). APK ngày 29/11 là minh chứng tuần 1–5; để dùng lịch sử mới cần chạy/build từ source nhánh này. Kiểm thử 300 máy, nâng cấp CONFLICT và đóng gói APK trên máy thật thuộc các ngày sau trong kế hoạch.
+Demo và kiểm tra API thật xem [HUONG_DAN_DEMO.md](HUONG_DAN_DEMO.md). APK ngày 29/11 là minh chứng tuần 1–5; để dùng lịch sử mới cần chạy/build từ source mới. Kiểm thử 300 máy được bổ sung trong nhiệm vụ Thứ Ba ở trên; nâng cấp CONFLICT và đóng gói APK trên máy thật theo các ngày sau trong kế hoạch.
 
 Kiểm tra ngày 07/12: analyzer không có vấn đề, **162 unit/widget tests đạt**; kiểm tra endpoint thật đạt **5 nhóm**, repository Flutter + HTTP thật + SQLite đạt **1 luồng/5 kiểm tra** trên database mobile riêng (15 sự kiện so với preview 5). Các test live cần opt-in, xem lệnh trong hướng dẫn demo.
 

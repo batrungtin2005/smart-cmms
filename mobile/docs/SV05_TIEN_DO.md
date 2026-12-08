@@ -1,6 +1,18 @@
 # SV05 — Tiến độ mobile tuần 1–6
 
-**Cập nhật:** 07/12/2026. **Nhánh hiện tại:** `feat/sv05-asset-history`.
+**Cập nhật:** 08/12/2026. **Nhánh hiện tại:** `test/sv05-qr-300-assets`.
+
+## Tuần 6 — Thứ Ba 08/12/2026
+
+- Tạo nhánh mới từ develop `85d9b9b`, xác nhận cả ba commit lịch sử Thứ Hai đã được lead gộp. Giữ đúng Git author `Thanhhuy2005` / email đã cấu hình cục bộ.
+- Dùng nguyên backend/seed của nhóm; sao lưu database riêng `smart_cmms_mobile_dev` trước khi nạp `AST-001` đến `AST-300` bằng `seedAssets`. Giữ dữ liệu demo có sẵn và không chạy seed kho/1.000 Work Order. Tool dùng lại dữ liệu nếu đã đủ 300 máy.
+- Backend build đạt. Fixture kiểm tra đăng nhập TECHNICIAN, `/auth/me`, chặn chưa xác thực, danh sách 13 trang không thiếu/trùng 300 mã và đủ 300 QR JSON/PNG khớp UUID/mã/tên trong database.
+- Bộ Flutter API thật đạt **1 luồng/5 nhóm kiểm tra**: repository đăng nhập sai/đúng và khôi phục phiên; đủ 300 QR/thông số/tiếng Việt; tra cứu thủ công/đọc lặp/lịch sử ở 5 máy đại diện; 404 và QR lệch UUID; mở lại SQLite rồi đọc đủ 300 thiết bị offline với **0 HTTP**.
+- Chưa phát hiện lỗi parse JSON với bộ 300 thiết bị hiện tại; giữ nguyên parser đang dùng. `flutter analyze` không có vấn đề; **162 unit/widget tests đạt**, ba bộ API thật opt-in bỏ qua trong lượt mặc định.
+- **Android 11/API 30 đạt 300/300 ảnh QR**: `mobile_scanner` giải mã đúng toàn bộ PNG do backend sinh, giữ nguyên JSON/tiếng Việt, mã và UUID; Android báo `All tests passed`. Đây là kiểm thử giải mã ảnh, chưa kiểm thử lấy nét/ánh sáng của camera thật. Báo cáo `build/verification/qr-300-native-report.json`, APK kiểm thử SHA-256 `44200455c45249e79c1deab8503d1a694c5e015df390fcda532dae4d5f9f2448`.
+- Script PowerShell đã xử lý thông báo stderr của Java/ADB theo exit code và tìm báo cáo trong cả `cache`/`code_cache`. Lượt này tiếp tục thu báo cáo từ `code_cache` sau khi cả 300 ảnh đã đạt; không chạy lại hoặc thay kết quả giải mã. Đã phục hồi APK demo khớp SHA-256 cũ `af86886b0af2c358f112390a11717fa76d61ccfd9441813aaa69a6dc58a0a9bc` và giữ dữ liệu app.
+- Fixture/API report: `build/verification/qr-300-fixture.json`, `qr-300-live-report.json`; log ngày 08/12 có tiền tố `dec08-`. Các tệp phát sinh/credential/backup/APK không đưa vào Git.
+- Nhiệm vụ kế tiếp là **Thứ Tư: CONFLICT Retry/Discard**; test widget mở rộng và APK trên máy Android thật theo lịch Thứ Năm/Thứ Bảy. iOS chưa có máy Mac để build/kiểm thử.
 
 ## Tuần 6 — Thứ Hai 07/12/2026
 
