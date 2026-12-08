@@ -1,16 +1,65 @@
 import {
+  IsBoolean,
   IsEnum,
+  IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
-  IsUUID,
+  Matches,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AssetCriticality, AssetStatus } from '../entities/asset.entity';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const trimToUndefined = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+};
+
+const trimAndIgnoreAll = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toUpperCase() === 'ALL') return undefined;
+  return trimmed;
+};
+
+const trimAndIgnoreAllUpper = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim().toUpperCase();
+  if (!trimmed || trimmed === 'ALL') return undefined;
+  return trimmed;
+};
+
+const toOptionalBoolean = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+  }
+  return value;
+};
+
+export const ASSET_SORT_FIELDS = [
+  'assetCode',
+  'name',
+  'status',
+  'criticality',
+  'category',
+  'operatingHours',
+  'createdAt',
+] as const;
+export type AssetSortField = (typeof ASSET_SORT_FIELDS)[number];
 
 export class CreateAssetDto {
   @ApiProperty({
@@ -59,11 +108,12 @@ export class CreateAssetDto {
   serialNumber?: string;
 
   @ApiPropertyOptional({
-    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+    example: 'a0000000-0000-0000-0000-000000000002',
     description: 'UUID vị trí phân xưởng đặt máy',
   })
   @IsOptional()
-  @IsUUID('4', { message: 'locationId phải là UUID hợp lệ' })
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'locationId phải là UUID hợp lệ' })
   locationId?: string;
 
   @ApiPropertyOptional({
@@ -149,9 +199,10 @@ export class UpdateAssetDto {
   @MaxLength(100)
   serialNumber?: string;
 
-  @ApiPropertyOptional({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
+  @ApiPropertyOptional({ example: 'a0000000-0000-0000-0000-000000000002' })
   @IsOptional()
-  @IsUUID('4')
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'locationId phải là UUID hợp lệ' })
   locationId?: string;
 
   @ApiPropertyOptional({ enum: AssetStatus })
@@ -206,15 +257,21 @@ export class QueryAssetDto {
   @ApiPropertyOptional({ example: 1, default: 1, description: 'Số trang' })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   page?: number = 1;
 
-  @ApiPropertyOptional({ example: 10, default: 10, description: 'Số bản ghi trên 1 trang' })
+  @ApiPropertyOptional({
+    example: 10,
+    default: 10,
+    maximum: 500,
+    description: 'Số bản ghi trên 1 trang (tối đa 500)',
+  })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(500)
   limit?: number = 10;
 
   @ApiPropertyOptional({
@@ -222,6 +279,7 @@ export class QueryAssetDto {
     description: 'Tìm kiếm theo mã tài sản (AST-xxx), tên thiết bị, model, nhà sản xuất hoặc số seri',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   search?: string;
 
@@ -230,35 +288,70 @@ export class QueryAssetDto {
     description: 'Lọc cụ thể theo model máy',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   model?: string;
 
   @ApiPropertyOptional({
     enum: AssetStatus,
-    description: 'Lọc theo trạng thái vận hành (OPERATIONAL, DOWN, MAINTENANCE, DECOMMISSIONED)',
+    description: 'Lọc theo trạng thái vận hành (OPERATIONAL, DOWN, MAINTENANCE, DECOMMISSIONED). Bỏ qua nếu rỗng hoặc ALL.',
   })
   @IsOptional()
+  @Transform(trimAndIgnoreAllUpper)
   @IsEnum(AssetStatus)
   status?: AssetStatus;
 
   @ApiPropertyOptional({
     enum: AssetCriticality,
-    description: 'Lọc theo mức độ quan trọng (LOW, MEDIUM, HIGH, CRITICAL)',
+    description: 'Lọc theo mức độ quan trọng (LOW, MEDIUM, HIGH, CRITICAL). Bỏ qua nếu rỗng hoặc ALL.',
   })
   @IsOptional()
+  @Transform(trimAndIgnoreAllUpper)
   @IsEnum(AssetCriticality)
   criticality?: AssetCriticality;
 
   @ApiPropertyOptional({
-    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
-    description: 'Lọc theo vị trí xưởng',
+    example: 'a0000000-0000-0000-0000-000000000002',
+    description: 'Lọc theo vị trí xưởng (mặc định bao gồm cả các vị trí cấp con)',
   })
   @IsOptional()
-  @IsUUID('4')
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'locationId phải là UUID hợp lệ' })
   locationId?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    default: true,
+    description: 'Khi lọc theo locationId, tự động gộp thiết bị của các vị trí con trực thuộc',
+  })
+  @IsOptional()
+  @Transform(toOptionalBoolean)
+  @IsBoolean()
+  includeChildLocations?: boolean = true;
 
   @ApiPropertyOptional({ example: 'Thủy lực', description: 'Lọc theo nhóm thiết bị' })
   @IsOptional()
+  @Transform(trimAndIgnoreAll)
   @IsString()
   category?: string;
+
+  @ApiPropertyOptional({
+    enum: ASSET_SORT_FIELDS,
+    default: 'assetCode',
+    description: 'Trường sắp xếp danh sách thiết bị',
+  })
+  @IsOptional()
+  @Transform(trimToUndefined)
+  @IsIn(ASSET_SORT_FIELDS)
+  sortBy?: AssetSortField = 'assetCode';
+
+  @ApiPropertyOptional({
+    enum: ['ASC', 'DESC'],
+    default: 'ASC',
+    description: 'Thứ tự sắp xếp (ASC hoặc DESC)',
+  })
+  @IsOptional()
+  @Transform(trimAndIgnoreAllUpper)
+  @IsIn(['ASC', 'DESC'])
+  sortOrder?: 'ASC' | 'DESC' = 'ASC';
 }

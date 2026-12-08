@@ -17,6 +17,7 @@ export interface LocationTreeNode {
   parentId: string | null;
   isActive: boolean;
   assetCount: number;
+  totalAssetCount: number;
   children: LocationTreeNode[];
   createdAt: Date;
   updatedAt: Date;
@@ -31,9 +32,9 @@ export class LocationsService {
 
   /**
    * 1. LẤY CÂU TRÚC CÂY THƯ MỤC VỊ TRÍ ĐA CẤP (Nhà máy -> Phân xưởng -> Khu vực -> Dây chuyền)
-   * Kèm số lượng thiết bị thực tế đang vận hành tại từng vị trí
+   * Kèm số lượng thiết bị trực tiếp (assetCount) và tổng số thiết bị cả nhánh con (totalAssetCount)
    */
-  async getTree(): Promise<LocationTreeNode[]> {
+  async getTree(search?: string): Promise<LocationTreeNode[]> {
     // Lấy toàn bộ vị trí đang kích hoạt kèm thiết bị để đếm số lượng
     const allLocations = await this.locationRepo
       .createQueryBuilder('location')
@@ -47,6 +48,7 @@ export class LocationsService {
     // Map các node
     const nodeMap = new Map<string, LocationTreeNode>();
     allLocations.forEach((loc) => {
+      const directCount = loc.assets ? loc.assets.length : 0;
       nodeMap.set(loc.id, {
         id: loc.id,
         code: loc.code,
@@ -54,7 +56,8 @@ export class LocationsService {
         description: loc.description,
         parentId: loc.parentId,
         isActive: loc.isActive,
-        assetCount: loc.assets ? loc.assets.length : 0,
+        assetCount: directCount,
+        totalAssetCount: directCount,
         children: [],
         createdAt: loc.createdAt,
         updatedAt: loc.updatedAt,
@@ -71,7 +74,41 @@ export class LocationsService {
       }
     });
 
-    return rootNodes;
+    // Tính tổng số thiết bị trên toàn bộ nhánh con (totalAssetCount)
+    const computeSubtreeCount = (node: LocationTreeNode): number => {
+      const childrenTotal = node.children.reduce(
+        (sum, child) => sum + computeSubtreeCount(child),
+        0,
+      );
+      node.totalAssetCount = node.assetCount + childrenTotal;
+      return node.totalAssetCount;
+    };
+    rootNodes.forEach((root) => computeSubtreeCount(root));
+
+    // Lọc cây theo từ khóa tìm kiếm (giữ nguyên node cha dẫn tới node khớp)
+    const keyword = search?.trim().toLowerCase();
+    if (!keyword) {
+      return rootNodes;
+    }
+
+    const filterNodes = (nodes: LocationTreeNode[]): LocationTreeNode[] => {
+      const filtered: LocationTreeNode[] = [];
+      for (const node of nodes) {
+        const matchedChildren = filterNodes(node.children);
+        const selfMatches =
+          node.name.toLowerCase().includes(keyword) ||
+          node.code.toLowerCase().includes(keyword);
+        if (selfMatches || matchedChildren.length > 0) {
+          filtered.push({
+            ...node,
+            children: selfMatches ? node.children : matchedChildren,
+          });
+        }
+      }
+      return filtered;
+    };
+
+    return filterNodes(rootNodes);
   }
 
   /**

@@ -21,7 +21,11 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { LocationsService } from './locations.service';
-import { CreateLocationDto, UpdateLocationDto } from './dto/create-location.dto';
+import {
+  CreateLocationDto,
+  QueryLocationTreeDto,
+  UpdateLocationDto,
+} from './dto/create-location.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -37,11 +41,11 @@ export class LocationsController {
   @ApiOperation({
     summary: 'Lấy cấu trúc cây thư mục vị trí hoàn chỉnh (Nhà máy -> Phân xưởng -> Dây chuyền)',
     description:
-      'Trả về danh sách dạng cây phân cấp (tree structure) kèm theo tổng số thiết bị (assetCount) đang vận hành tại từng vị trí.',
+      'Trả về danh sách dạng cây phân cấp (tree structure) kèm số thiết bị trực tiếp (assetCount) và tổng thiết bị cả nhánh con (totalAssetCount). Hỗ trợ lọc nhanh theo query search.',
   })
   @ApiResponse({ status: 200, description: 'Lấy cây vị trí thành công.' })
-  getTree() {
-    return this.locationsService.getTree();
+  getTree(@Query() query?: QueryLocationTreeDto) {
+    return this.locationsService.getTree(query?.search);
   }
 
   @Get()
