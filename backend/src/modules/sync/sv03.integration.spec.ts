@@ -217,7 +217,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
   });
   const auth = (key: string) => `Bearer ${tokens[key]}`;
 
-  const assigned = async () => {
+  const assigned = async (assignedTechnicianId = ids.tech) => {
     const assetId = randomUUID();
     await database.query(
       "INSERT INTO assets (id,asset_code,name,category) VALUES ($1,$2,'Sync test','test')",
@@ -239,7 +239,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
       await api()
         .patch(`${base}/${wo.id}/assign`)
         .set("Authorization", auth("manager"))
-        .send({ assignedTechnicianId: ids.tech })
+        .send({ assignedTechnicianId })
         .expect(200)
     ).body.data;
     // Controlled historical timeline, leaving room for real offline reported timestamps.
@@ -393,6 +393,59 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         [partId],
       ),
     ).toHaveLength(0);
+  });
+
+  it("rejects the second concurrent approval with 409 CONFLICT without negative stock when two technicians sync requests for the last part", async () => {
+    const wo1 = await assigned(ids.tech);
+    const wo2 = await assigned(ids.otherTech);
+    const partId = randomUUID();
+    await database.query(
+      "INSERT INTO parts (id,part_code,name,category,current_stock) VALUES ($1,$2,'Last part','test',1)",
+      [partId, `LAST-${partId}`],
+    );
+    const start1 = operation(wo1);
+    const req1 = operation(
+      wo1,
+      "REQUEST_MATERIALS",
+      { items: [{ partId, quantity: 1 }] },
+      { dependsOn: start1.operationUuid },
+    );
+    const start2 = operation(wo2);
+    const req2 = operation(
+      wo2,
+      "REQUEST_MATERIALS",
+      { items: [{ partId, quantity: 1 }] },
+      { dependsOn: start2.operationUuid },
+    );
+    const [res1, res2] = await Promise.all([
+      sync([start1, req1], "tech").expect(200),
+      sync([start2, req2], "otherTech").expect(200),
+    ]);
+    const request1Id = res1.body.data.results[1].data.requestId;
+    const request2Id = res2.body.data.results[1].data.requestId;
+
+    const approvals = await Promise.all([
+      api()
+        .patch(`/api/v1/material-requests/${request1Id}/approve`)
+        .set("Authorization", auth("warehouse")),
+      api()
+        .patch(`/api/v1/material-requests/${request2Id}/approve`)
+        .set("Authorization", auth("warehouse")),
+    ]);
+    expect(approvals.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(
+      (
+        await database.query("SELECT current_stock FROM parts WHERE id=$1", [
+          partId,
+        ])
+      )[0].current_stock,
+    ).toBe(0);
+    expect(
+      await database.query(
+        "SELECT stock_before, stock_after FROM part_transactions WHERE part_id=$1",
+        [partId],
+      ),
+    ).toEqual([{ stock_before: 1, stock_after: 0 }]);
   });
 
   it("detects stale/reassigned work, isolates invalid actions and rejects reversed/future timestamps", async () => {
