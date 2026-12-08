@@ -77,6 +77,10 @@ smart-cmms/
    ```bash
    cd backend && npm install && npm run start:dev
    ```
+   *Chạy bản Production (`dist/main.js`):*
+   ```bash
+   cd backend && npm run build && npm run start:prod
+   ```
    *Truy cập Swagger API:* `http://localhost:3000/api/docs`
 3. **Khởi động Frontend Web (Cổng 5173):**
    ```bash
