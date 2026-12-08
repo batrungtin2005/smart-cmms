@@ -1,17 +1,64 @@
 import {
+  IsBoolean,
   IsEnum,
+  IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PartStatus } from '../entities/part.entity';
 import { TransactionType } from '../entities/part-transaction.entity';
 import { MaintenanceEventType } from '../../history/entities/asset-history.entity';
+
+const trimToUndefined = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+};
+
+const trimAndIgnoreAll = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toUpperCase() === 'ALL') return undefined;
+  return trimmed;
+};
+
+const trimAndIgnoreAllUpper = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim().toUpperCase();
+  if (!trimmed || trimmed === 'ALL') return undefined;
+  return trimmed;
+};
+
+const toOptionalBoolean = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+  }
+  return value;
+};
+
+export const PART_SORT_FIELDS = [
+  'partCode',
+  'name',
+  'category',
+  'currentStock',
+  'minimumStock',
+  'unitPrice',
+  'createdAt',
+] as const;
+export type PartSortField = (typeof PART_SORT_FIELDS)[number];
 
 export class CreatePartDto {
   @ApiProperty({ example: 'PART-001', description: 'Mã phụ tùng duy nhất (VD: PART-001, PART-050)' })
@@ -139,15 +186,21 @@ export class QueryPartDto {
   @ApiPropertyOptional({ example: 1, default: 1, description: 'Số trang' })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   page?: number = 1;
 
-  @ApiPropertyOptional({ example: 10, default: 10, description: 'Số bản ghi trên 1 trang' })
+  @ApiPropertyOptional({
+    example: 10,
+    default: 10,
+    maximum: 500,
+    description: 'Số bản ghi trên 1 trang (tối đa 500)',
+  })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(500)
   limit?: number = 10;
 
   @ApiPropertyOptional({
@@ -155,11 +208,16 @@ export class QueryPartDto {
     description: 'Tìm kiếm theo mã phụ tùng, tên, kệ kho hoặc nhà cung cấp',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   search?: string;
 
-  @ApiPropertyOptional({ example: 'Bạc đạn', description: 'Lọc theo danh mục phụ tùng' })
+  @ApiPropertyOptional({
+    example: 'Bạc đạn',
+    description: 'Lọc theo danh mục phụ tùng (bỏ qua nếu rỗng hoặc ALL)',
+  })
   @IsOptional()
+  @Transform(trimAndIgnoreAll)
   @IsString()
   category?: string;
 
@@ -168,7 +226,38 @@ export class QueryPartDto {
     description: 'Chỉ lọc các phụ tùng sắp hết hàng (currentStock <= minimumStock)',
   })
   @IsOptional()
+  @Transform(toOptionalBoolean)
+  @IsBoolean()
   lowStockOnly?: boolean | string;
+
+  @ApiPropertyOptional({
+    enum: PartStatus,
+    description: 'Lọc theo trạng thái tồn kho (IN_STOCK, LOW_STOCK, OUT_OF_STOCK). Bỏ qua nếu rỗng hoặc ALL.',
+  })
+  @IsOptional()
+  @Transform(trimAndIgnoreAllUpper)
+  @IsEnum(PartStatus)
+  stockStatus?: PartStatus;
+
+  @ApiPropertyOptional({
+    enum: PART_SORT_FIELDS,
+    default: 'partCode',
+    description: 'Trường sắp xếp danh sách phụ tùng',
+  })
+  @IsOptional()
+  @Transform(trimToUndefined)
+  @IsIn(PART_SORT_FIELDS)
+  sortBy?: PartSortField = 'partCode';
+
+  @ApiPropertyOptional({
+    enum: ['ASC', 'DESC'],
+    default: 'ASC',
+    description: 'Thứ tự sắp xếp (ASC hoặc DESC)',
+  })
+  @IsOptional()
+  @Transform(trimAndIgnoreAllUpper)
+  @IsIn(['ASC', 'DESC'])
+  sortOrder?: 'ASC' | 'DESC' = 'ASC';
 }
 
 export class AdjustStockDto {

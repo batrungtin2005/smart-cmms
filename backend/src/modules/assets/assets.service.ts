@@ -11,6 +11,8 @@ import { Asset, AssetStatus, AssetCriticality } from './entities/asset.entity';
 import { AssetHistory } from '../history/entities/asset-history.entity';
 import { RedisService } from '../../common/redis/redis.service';
 import {
+  ASSET_SORT_FIELDS,
+  AssetSortField,
   CreateAssetDto,
   QueryAssetDto,
   UpdateAssetDto,
@@ -30,12 +32,35 @@ export class AssetsService {
 
   // 1. LẤY DANH SÁCH TÀI SẢN (Hỗ trợ phân trang, tìm kiếm mã/tên/model/seri, lọc trạng thái, lọc xưởng kèm Redis Cache)
   async findAll(query: QueryAssetDto) {
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 10;
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(500, Math.max(1, Number(query?.limit) || 10));
     const skip = (page - 1) * limit;
 
+    const search = query?.search?.trim() || '';
+    const model = query?.model?.trim() || '';
+    const category =
+      query?.category?.trim() && query.category.trim().toUpperCase() !== 'ALL'
+        ? query.category.trim()
+        : '';
+    const status =
+      query?.status && String(query.status).toUpperCase() !== 'ALL'
+        ? query.status
+        : undefined;
+    const criticality =
+      query?.criticality && String(query.criticality).toUpperCase() !== 'ALL'
+        ? query.criticality
+        : undefined;
+    const locationId = query?.locationId?.trim() || '';
+    const includeChildLocations = query?.includeChildLocations !== false;
+    const sortBy: AssetSortField =
+      query?.sortBy && (ASSET_SORT_FIELDS as readonly string[]).includes(query.sortBy)
+        ? query.sortBy
+        : 'assetCode';
+    const sortOrder: 'ASC' | 'DESC' =
+      query?.sortOrder === 'DESC' ? 'DESC' : 'ASC';
+
     // 1.1. Tạo key định danh cache theo toàn bộ bộ lọc
-    const cacheKey = `assets:list:${page}:${limit}:${query.search || ''}:${query.status || ''}:${query.locationId || ''}:${query.category || ''}:${query.model || ''}:${query.criticality || ''}`;
+    const cacheKey = `assets:list:${page}:${limit}:${search}:${status || ''}:${locationId}:${includeChildLocations ? '1' : '0'}:${category}:${model}:${criticality || ''}:${sortBy}:${sortOrder}`;
 
     // 1.2. Thử lấy dữ liệu từ Redis Cache trước
     const cachedData = await this.redisService.get<any>(cacheKey);
@@ -56,52 +81,69 @@ export class AssetsService {
       .where('asset.isActive = :isActive', { isActive: true });
 
     // Tìm kiếm đa năng: Mã AST-xxx, Tên máy, Model, Hãng SX, Số seri
-    if (query.search) {
+    if (search) {
       queryBuilder.andWhere(
         '(asset.assetCode ILIKE :search OR asset.name ILIKE :search OR asset.model ILIKE :search OR asset.manufacturer ILIKE :search OR asset.serialNumber ILIKE :search)',
-        { search: `%${query.search}%` },
+        { search: `%${search}%` },
       );
     }
 
     // Lọc theo Model
-    if (query.model) {
+    if (model) {
       queryBuilder.andWhere('asset.model ILIKE :model', {
-        model: `%${query.model}%`,
+        model: `%${model}%`,
       });
     }
 
     // Lọc theo Trạng thái vận hành (OPERATIONAL, DOWN, MAINTENANCE, DECOMMISSIONED)
-    if (query.status) {
-      queryBuilder.andWhere('asset.status = :status', { status: query.status });
+    if (status) {
+      queryBuilder.andWhere('asset.status = :status', { status });
     }
 
     // Lọc theo Mức độ quan trọng (LOW, MEDIUM, HIGH, CRITICAL)
-    if (query.criticality) {
+    if (criticality) {
       queryBuilder.andWhere('asset.criticality = :criticality', {
-        criticality: query.criticality,
+        criticality,
       });
     }
 
-    // Lọc theo Vị trí nhà xưởng
-    if (query.locationId) {
-      queryBuilder.andWhere('asset.locationId = :locationId', {
-        locationId: query.locationId,
-      });
+    // Lọc theo Vị trí nhà xưởng (mặc định bao gồm cả các nhánh vị trí cấp con cho cây vị trí Frontend)
+    if (locationId) {
+      if (includeChildLocations) {
+        queryBuilder.andWhere(
+          `asset.locationId IN (
+            WITH RECURSIVE loc_tree AS (
+              SELECT id FROM locations WHERE id = :locationId AND is_active = true
+              UNION ALL
+              SELECT l.id FROM locations l
+              INNER JOIN loc_tree lt ON l.parent_id = lt.id
+              WHERE l.is_active = true
+            )
+            SELECT id FROM loc_tree
+          )`,
+          { locationId },
+        );
+      } else {
+        queryBuilder.andWhere('asset.locationId = :locationId', {
+          locationId,
+        });
+      }
     }
 
     // Lọc theo Nhóm thiết bị (Cơ khí, Thủy lực, Điện tự động...)
-    if (query.category) {
+    if (category) {
       queryBuilder.andWhere('asset.category ILIKE :category', {
-        category: `%${query.category}%`,
+        category: `%${category}%`,
       });
     }
 
     queryBuilder
-      .orderBy('asset.assetCode', 'ASC')
+      .orderBy(`asset.${sortBy}`, sortOrder)
       .skip(skip)
       .take(limit);
 
     const [items, total] = await queryBuilder.getManyAndCount();
+    const totalPages = Math.ceil(total / limit);
 
     const responsePayload = {
       success: true,
@@ -110,7 +152,9 @@ export class AssetsService {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
         fromCache: false,
       },
     };

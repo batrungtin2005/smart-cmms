@@ -199,7 +199,79 @@ describe('PartsService (Unit Tests)', () => {
       const result = await service.findAll({ page: 1, limit: 10, lowStockOnly: true } as QueryPartDto);
       expect(result.data.length).toBe(1);
       expect(result.meta.total).toBe(1);
+      expect(result.meta.hasNextPage).toBe(false);
+      expect(result.meta.hasPrevPage).toBe(false);
       expect(qb.andWhere).toHaveBeenCalledWith('part.currentStock <= part.minimumStock');
+    });
+
+    it('hỗ trợ lọc theo stockStatus (OUT_OF_STOCK, LOW_STOCK, IN_STOCK) và sắp xếp', async () => {
+      const makeQb = () => ({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[mockPart], 25]),
+      });
+
+      const qbOut = makeQb();
+      partRepo.createQueryBuilder.mockReturnValue(qbOut);
+      const outRes = await service.findAll({
+        page: 2,
+        limit: 10,
+        stockStatus: PartStatus.OUT_OF_STOCK,
+        sortBy: 'unitPrice',
+        sortOrder: 'DESC',
+      });
+      expect(qbOut.andWhere).toHaveBeenCalledWith('part.currentStock <= 0');
+      expect(qbOut.orderBy).toHaveBeenCalledWith('part.unitPrice', 'DESC');
+      expect(outRes.meta.totalPages).toBe(3);
+      expect(outRes.meta.hasNextPage).toBe(true);
+      expect(outRes.meta.hasPrevPage).toBe(true);
+
+      const qbLow = makeQb();
+      partRepo.createQueryBuilder.mockReturnValue(qbLow);
+      await service.findAll({ stockStatus: PartStatus.LOW_STOCK });
+      expect(qbLow.andWhere).toHaveBeenCalledWith(
+        'part.currentStock > 0 AND part.currentStock <= part.minimumStock',
+      );
+
+      const qbIn = makeQb();
+      partRepo.createQueryBuilder.mockReturnValue(qbIn);
+      await service.findAll({ stockStatus: PartStatus.IN_STOCK });
+      expect(qbIn.andWhere).toHaveBeenCalledWith(
+        'part.currentStock > part.minimumStock',
+      );
+    });
+
+    it('chuẩn hóa QueryPartDto: lowStockOnly string, stockStatus=ALL, category=ALL và chặn limit > 500', async () => {
+      const dto = await validationPipe.transform(
+        {
+          page: '1',
+          limit: '20',
+          search: '  SKF  ',
+          category: 'ALL',
+          stockStatus: 'all',
+          lowStockOnly: 'true',
+          sortBy: 'currentStock',
+          sortOrder: 'desc',
+        },
+        { type: 'query', metatype: QueryPartDto },
+      );
+
+      expect(dto.search).toBe('SKF');
+      expect(dto.category).toBeUndefined();
+      expect(dto.stockStatus).toBeUndefined();
+      expect(dto.lowStockOnly).toBe(true);
+      expect(dto.sortBy).toBe('currentStock');
+      expect(dto.sortOrder).toBe('DESC');
+
+      await expect(
+        validationPipe.transform(
+          { limit: '501' },
+          { type: 'query', metatype: QueryPartDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 

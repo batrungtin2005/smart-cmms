@@ -2,10 +2,31 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
+  Matches,
   MaxLength,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const trimToUndefined = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+};
+
+export class QueryLocationTreeDto {
+  @ApiPropertyOptional({
+    example: 'CNC',
+    description: 'Tìm kiếm nhánh vị trí theo mã hoặc tên (giữ nguyên các node cha chứa kết quả)',
+  })
+  @IsOptional()
+  @Transform(trimToUndefined)
+  @IsString()
+  search?: string;
+}
 
 export class CreateLocationDto {
   @ApiProperty({
@@ -31,7 +52,8 @@ export class CreateLocationDto {
     description: 'UUID vị trí cấp cha (để trống nếu là cấp cao nhất - Nhà máy/Khu liên hợp)',
   })
   @IsOptional()
-  @IsUUID('4', { message: 'parentId phải là UUID hợp lệ' })
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'parentId phải là UUID hợp lệ' })
   parentId?: string;
 
   @ApiPropertyOptional({
@@ -59,11 +81,12 @@ export class UpdateLocationDto {
 
   @ApiPropertyOptional({
     example: 'a0000000-0000-0000-0000-000000000001',
-    description: 'UUID vị trí cấp cha mới',
+    description: 'UUID vị trí cấp cha mới (truyền null để gỡ về cấp gốc)',
   })
   @IsOptional()
-  @IsUUID('4', { message: 'parentId phải là UUID hợp lệ' })
-  parentId?: string;
+  @Transform(({ value }) => (value === '' ? null : value))
+  @Matches(UUID_PATTERN, { message: 'parentId phải là UUID hợp lệ' })
+  parentId?: string | null;
 
   @ApiPropertyOptional({ example: 'Cập nhật lại mô tả vị trí xưởng', description: 'Mô tả' })
   @IsOptional()

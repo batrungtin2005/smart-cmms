@@ -23,6 +23,8 @@ import {
   CreateAssetPartBomDto,
   CreatePartDto,
   IssuePartToAssetDto,
+  PART_SORT_FIELDS,
+  PartSortField,
   QueryPartDto,
   UpdatePartDto,
 } from './dto/create-part.dto';
@@ -40,44 +42,72 @@ export class PartsService {
   ) {}
 
   /**
-   * 1. LẤY DANH SÁCH PHỤ TÙNG (Hỗ trợ phân trang, tìm kiếm, lọc danh mục, cảnh báo hết hàng)
+   * 1. LẤY DANH SÁCH PHỤ TÙNG (Hỗ trợ phân trang, tìm kiếm, lọc danh mục, trạng thái tồn kho, cảnh báo hết hàng)
    */
   async findAll(query?: QueryPartDto) {
-    const page = Number(query?.page) || 1;
-    const limit = Number(query?.limit) || 10;
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(500, Math.max(1, Number(query?.limit) || 10));
     const skip = (page - 1) * limit;
+
+    const search = query?.search?.trim() || '';
+    const category =
+      query?.category?.trim() && query.category.trim().toUpperCase() !== 'ALL'
+        ? query.category.trim()
+        : '';
+    const stockStatus =
+      query?.stockStatus && String(query.stockStatus).toUpperCase() !== 'ALL'
+        ? query.stockStatus
+        : undefined;
+    const sortBy: PartSortField =
+      query?.sortBy && (PART_SORT_FIELDS as readonly string[]).includes(query.sortBy)
+        ? query.sortBy
+        : 'partCode';
+    const sortOrder: 'ASC' | 'DESC' =
+      query?.sortOrder === 'DESC' ? 'DESC' : 'ASC';
 
     const qb = this.partRepo
       .createQueryBuilder('part')
       .where('part.isActive = :isActive', { isActive: true });
 
     // Tìm kiếm đa năng: Mã phụ tùng, Tên, Danh mục, Kệ kho, Nhà cung cấp
-    if (query?.search) {
+    if (search) {
       qb.andWhere(
         '(part.partCode ILIKE :search OR part.name ILIKE :search OR part.category ILIKE :search OR part.shelfLocation ILIKE :search OR part.supplierInfo ILIKE :search)',
-        { search: `%${query.search}%` },
+        { search: `%${search}%` },
       );
     }
 
     // Lọc theo danh mục
-    if (query?.category) {
+    if (category) {
       qb.andWhere('part.category ILIKE :category', {
-        category: `%${query.category}%`,
+        category: `%${category}%`,
       });
     }
 
     // Lọc danh sách sắp hết hàng (currentStock <= minimumStock)
     const isLowStock =
-      query?.lowStockOnly === true || query?.lowStockOnly === 'true';
+      query?.lowStockOnly === true ||
+      query?.lowStockOnly === 'true' ||
+      query?.lowStockOnly === '1';
     if (isLowStock) {
       qb.andWhere('part.currentStock <= part.minimumStock');
     }
 
-    qb.orderBy('part.partCode', 'ASC')
+    // Lọc theo trạng thái tồn kho (OUT_OF_STOCK / LOW_STOCK / IN_STOCK)
+    if (stockStatus === PartStatus.OUT_OF_STOCK) {
+      qb.andWhere('part.currentStock <= 0');
+    } else if (stockStatus === PartStatus.LOW_STOCK) {
+      qb.andWhere('part.currentStock > 0 AND part.currentStock <= part.minimumStock');
+    } else if (stockStatus === PartStatus.IN_STOCK) {
+      qb.andWhere('part.currentStock > part.minimumStock');
+    }
+
+    qb.orderBy(`part.${sortBy}`, sortOrder)
       .skip(skip)
       .take(limit);
 
     const [items, total] = await qb.getManyAndCount();
+    const totalPages = Math.ceil(total / limit);
 
     const formattedData = items.map((part) => ({
       ...part,
@@ -97,7 +127,9 @@ export class PartsService {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
       },
     };
   }

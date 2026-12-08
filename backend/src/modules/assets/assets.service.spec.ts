@@ -115,6 +115,49 @@ describe('AssetsService (Unit Tests)', () => {
           { type: 'query', metatype: QueryAssetDto },
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        validationPipe.transform(
+          { page: '1', limit: '501' },
+          { type: 'query', metatype: QueryAssetDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('chấp nhận locationId seed Zentech và chuẩn hóa status=ALL, chuỗi rỗng trên QueryAssetDto', async () => {
+      const result = await validationPipe.transform(
+        {
+          page: '1',
+          limit: '10',
+          search: '  AST-001  ',
+          status: 'ALL',
+          criticality: '',
+          category: 'all',
+          locationId: 'a0000000-0000-0000-0000-000000000001',
+          includeChildLocations: 'false',
+          sortBy: 'operatingHours',
+          sortOrder: 'desc',
+        },
+        { type: 'query', metatype: QueryAssetDto },
+      );
+
+      expect(result.search).toBe('AST-001');
+      expect(result.status).toBeUndefined();
+      expect(result.criticality).toBeUndefined();
+      expect(result.category).toBeUndefined();
+      expect(result.locationId).toBe('a0000000-0000-0000-0000-000000000001');
+      expect(result.includeChildLocations).toBe(false);
+      expect(result.sortBy).toBe('operatingHours');
+      expect(result.sortOrder).toBe('DESC');
+    });
+
+    it('từ chối locationId sai định dạng UUID trên QueryAssetDto', async () => {
+      await expect(
+        validationPipe.transform(
+          { locationId: 'khong-phai-uuid' },
+          { type: 'query', metatype: QueryAssetDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 
@@ -192,6 +235,63 @@ describe('AssetsService (Unit Tests)', () => {
       expect(result.data).toEqual([mockAsset]);
       expect(result.meta.fromCache).toBe(true);
       expect(assetRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('lọc locationId bao gồm nhánh vị trí con mặc định, hỗ trợ sắp xếp và trả hasNextPage/hasPrevPage', async () => {
+      const qb: any = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[mockAsset], 25]),
+      };
+      assetRepo.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findAll({
+        page: 2,
+        limit: 10,
+        locationId: 'a0000000-0000-0000-0000-000000000001',
+        sortBy: 'operatingHours',
+        sortOrder: 'DESC',
+      });
+
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('WITH RECURSIVE loc_tree'),
+        { locationId: 'a0000000-0000-0000-0000-000000000001' },
+      );
+      expect(qb.orderBy).toHaveBeenCalledWith('asset.operatingHours', 'DESC');
+      expect(qb.skip).toHaveBeenCalledWith(10);
+      expect(qb.take).toHaveBeenCalledWith(10);
+      expect(result.meta.totalPages).toBe(3);
+      expect(result.meta.hasNextPage).toBe(true);
+      expect(result.meta.hasPrevPage).toBe(true);
+    });
+
+    it('lọc chính xác locationId khi includeChildLocations = false', async () => {
+      const qb: any = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[mockAsset], 1]),
+      };
+      assetRepo.createQueryBuilder.mockReturnValue(qb);
+
+      await service.findAll({
+        page: 1,
+        limit: 10,
+        locationId: 'a0000000-0000-0000-0000-000000000002',
+        includeChildLocations: false,
+      });
+
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'asset.locationId = :locationId',
+        { locationId: 'a0000000-0000-0000-0000-000000000002' },
+      );
     });
   });
 

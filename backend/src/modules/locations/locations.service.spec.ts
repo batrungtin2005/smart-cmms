@@ -154,17 +154,59 @@ describe('LocationsService (Unit Tests)', () => {
       expect(tree).toHaveLength(1);
       expect(tree[0].id).toBe(rootId);
       expect(tree[0].assetCount).toBe(1);
+      expect(tree[0].totalAssetCount).toBe(3);
       expect(tree[0].children).toHaveLength(1);
 
       const workshopNode = tree[0].children[0];
       expect(workshopNode.id).toBe(workshopId);
       expect(workshopNode.assetCount).toBe(2);
+      expect(workshopNode.totalAssetCount).toBe(2);
       expect(workshopNode.children).toHaveLength(1);
 
       const lineNode = workshopNode.children[0];
       expect(lineNode.id).toBe(lineId);
       expect(lineNode.assetCount).toBe(0);
+      expect(lineNode.totalAssetCount).toBe(0);
       expect(lineNode.children).toEqual([]);
+    });
+
+    it('lọc cây vị trí theo từ khóa search mà vẫn giữ nguyên đường dẫn cha -> con', async () => {
+      const factory = makeLocation({
+        id: rootId,
+        code: 'LOC-FAC-01',
+        name: 'Nhà máy Zentech',
+        parentId: null,
+        assets: [],
+      });
+      const workshopA = makeLocation({
+        id: workshopId,
+        code: 'LOC-WS-A',
+        name: 'Phân xưởng CNC',
+        parentId: rootId,
+        assets: [{ id: 'ast-1', isActive: true } as any],
+      });
+      const workshopB = makeLocation({
+        id: otherId,
+        code: 'LOC-WS-B',
+        name: 'Phân xưởng Đúc',
+        parentId: rootId,
+        assets: [],
+      });
+
+      const qb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([factory, workshopA, workshopB]),
+      };
+      locationRepo.createQueryBuilder.mockReturnValue(qb);
+
+      const filtered = await service.getTree('cnc');
+
+      expect(filtered).toHaveLength(1);
+      expect(filtered[0].id).toBe(rootId);
+      expect(filtered[0].children).toHaveLength(1);
+      expect(filtered[0].children[0].id).toBe(workshopId);
     });
 
     it('đưa node có parentId không tồn tại trong danh sách active lên cấp gốc', async () => {
