@@ -19,6 +19,9 @@ class SyncWidgetRepository extends FakeWorkOrderRepository
       connections = StreamController<void>.broadcast();
   List<LocalOperation> items = [];
   int calls = 0, resolutions = 0;
+  int retries = 0;
+  String? retriedUuid;
+  Future<void>? retryPending;
   Object? error;
   @override
   bool offline = false;
@@ -47,6 +50,14 @@ class SyncWidgetRepository extends FakeWorkOrderRepository
             retryable: false))
         .toList();
     events.add(null);
+  }
+
+  @override
+  Future<void> retryOperation(String user, String operationUuid) async {
+    retries++;
+    retriedUuid = operationUuid;
+    if (error != null) throw error!;
+    await retryPending;
   }
 
   @override
@@ -120,17 +131,17 @@ void main() {
       (tester) async {
     repo.items = [op(status: 'CONFLICT')];
     await mount(tester);
-    final recover = find.text('Lấy dữ liệu máy chủ');
+    final recover = find.text('Hủy thao tác (Discard)');
     await tester.ensureVisible(recover);
     await tester.tap(recover);
     await tester.pumpAndSettle();
-    expect(find.text('Lấy dữ liệu máy chủ?'), findsOneWidget);
+    expect(find.text('Hủy thao tác trên máy?'), findsOneWidget);
     expect(repo.resolutions, 0);
-    await tester.tap(find.widgetWithText(FilledButton, 'Lấy dữ liệu máy chủ'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Hủy thao tác'));
     await tester.pumpAndSettle();
     expect(repo.resolutions, 1);
-    expect(
-        find.text('Đã lấy dữ liệu máy chủ; giữ để tham khảo'), findsOneWidget);
+    expect(find.text('Đã hủy thao tác trên máy; giữ để tham khảo'),
+        findsOneWidget);
     expect(find.textContaining('Báo cáo đã lưu'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -148,6 +159,92 @@ void main() {
     expect(expired, 1);
     expect(find.text('Đã đồng bộ'), findsNothing);
     expect(find.text('Phiên đã hết hạn'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+      'Stock conflict shows the server message and requested material quantities',
+      (tester) async {
+    repo.items = [
+      LocalOperation(
+          uuid: workId,
+          type: 'REQUEST_MATERIALS',
+          targetId: workId,
+          payload: {
+            'partLabels': [
+              {
+                'name': 'Vòng bi',
+                'code': 'PART-001',
+                'quantity': 2,
+                'unit': 'Cái',
+                'stockAtSelection': 1
+              }
+            ]
+          },
+          createdAt: DateTime.utc(2026, 12, 9),
+          status: 'CONFLICT',
+          retryable: false,
+          error: 'Part is inactive or stock is insufficient',
+          result: const {'code': 'HTTP_409'})
+    ];
+    await mount(tester);
+    expect(find.text('Cần kiểm tra vật tư và tồn kho'), findsOneWidget);
+    expect(
+        find.text('Part is inactive or stock is insufficient'), findsOneWidget);
+    expect(find.textContaining('Yêu cầu: 2 Cái'), findsOneWidget);
+    expect(find.text('Tồn khi chọn: 1 Cái'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Retry asks for confirmation and sends one operation UUID',
+      (tester) async {
+    repo.items = [op(status: 'CONFLICT')];
+    await mount(tester);
+    final retry = find.text('Thử lại (Retry)');
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('Thử lại thao tác?'), findsOneWidget);
+    expect(repo.retries, 0);
+    await tester.tap(find.text('Giữ lại'));
+    await tester.pumpAndSettle();
+    expect(repo.retries, 0);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Thử lại'));
+    await tester.pumpAndSettle();
+    expect(repo.retries, 1);
+    expect(repo.retriedUuid, workId);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Offline conflicts keep Retry and Discard disabled',
+      (tester) async {
+    repo.offline = true;
+    repo.items = [op(status: 'CONFLICT')];
+    await mount(tester);
+    for (final label in ['Thử lại (Retry)', 'Hủy thao tác (Discard)']) {
+      final button =
+          tester.widget<TextButton>(find.widgetWithText(TextButton, label));
+      expect(button.onPressed, isNull);
+    }
+    expect(repo.retries, 0);
+    expect(repo.resolutions, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Unknown outcomes offer a retry without allowing discard',
+      (tester) async {
+    repo.items = [
+      LocalOperation(
+          uuid: workId,
+          type: 'PAUSE_WORK_ORDER',
+          targetId: workId,
+          payload: const {'reason': 'Chờ vật tư'},
+          createdAt: DateTime.utc(2026, 12, 9),
+          status: 'FAILED',
+          retryable: true)
+    ];
+    await mount(tester);
+    expect(find.text('Hủy thao tác (Discard)'), findsNothing);
+    expect(find.textContaining('Thử lại sẽ dùng nguyên mã'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
