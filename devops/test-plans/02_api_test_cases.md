@@ -10,7 +10,7 @@ Tài liệu được sinh từ collection [`devops/postman/smart-cmms.postman_co
 | Ngày chạy | 09/11/2026 (lần đầu) · **22/11/2026 (chạy lại)** |
 | Nhánh | `develop` (commit `530b7b6`, chạy lại trên `5b49de4`) |
 | Môi trường | Docker Compose: PostgreSQL 16, Redis 7 · Backend NestJS chạy local · Node 26 |
-| Dữ liệu test | `devops/postman/seed-test-users.sql` (3 vai trò, 3 tài khoản) + dữ liệu do chính collection tạo và dọn dẹp |
+| Dữ liệu test | `devops/postman/seed-test-users.sql` (4 vai trò, 5 tài khoản) + dữ liệu do chính collection tạo và dọn dẹp |
 | Trong phạm vi | Auth & Users (SV01) · Locations, Assets & QR, Parts & Inventory, History & KPI (SV02) |
 | Ngoài phạm vi | Work Orders, Schedules, Reports, Sync (SV03) — chưa có API khi viết bộ test (09/11); bổ sung ở tuần sau |
 
@@ -19,7 +19,7 @@ Tài liệu được sinh từ collection [`devops/postman/smart-cmms.postman_co
 | Chỉ số | Kết quả |
 |---|---|
 | Số request | 81 |
-| Số kiểm tra (assertion) | 09/11: 285 — đạt 279, trượt 6 · **22/11: 285 — đạt 285** |
+| Số kiểm tra (assertion) | 09/11: 285 — đạt 279, trượt 6 · 22/11: 285 — đạt 285 · **09/12: 289 — đạt 289** |
 | Thời gian phản hồi trung bình | 7 ms |
 | Kết luận | Toàn bộ chức năng nghiệp vụ SV01/SV02 chạy đúng. 6 case bảo mật trượt ngày 09/11 (BUG-01) đã đạt sau khi SV02 sửa. |
 
@@ -35,7 +35,7 @@ Mỗi request còn được kiểm tra chung: phản hồi JSON đúng định d
 | BUG-04 | Trung bình | Chưa có seed cho bảng `roles`/`users`; `POST /auth/users` lại yêu cầu ADMIN nên hệ thống mới không thể đăng nhập. | Tạm dùng `seed-test-users.sql` của SV06. | SV01 | ✅ Đã sửa (#20, PR #21) |
 | OBS-01 | Thấp | `ADJUSTMENT` đặt lại tồn kho **bằng** `quantity` (không cộng/trừ) và yêu cầu `quantity ≥ 1`, nên không thể kiểm kê về 0. | Cần thống nhất nghiệp vụ kiểm kê. | SV02 | Chưa xử lý |
 | OBS-02 | Thấp | Các API danh sách/tổng quan bọc dữ liệu 2 lớp: `data.success`, `data.data`, `data.meta`. | Web/Mobile phải đọc `response.data.data`. | SV02 | Chưa xử lý |
-| BUG-05 | Trung bình | Từ khi có thư mục `backend/test`, `nest build` xuất ra `dist/src/main.js` thay vì `dist/main.js`, nên `npm run start:prod` (`node dist/main`) lỗi `Cannot find module`. | Chạy production / Docker image backend bị hỏng. | SV02 | Mới phát hiện 22/11 |
+| BUG-05 | Trung bình | Từ khi có thư mục `backend/test`, `nest build` xuất ra `dist/src/main.js` thay vì `dist/main.js`, nên `npm run start:prod` (`node dist/main`) lỗi `Cannot find module`. | Chạy production / Docker image backend bị hỏng. | SV02 | ✅ Đã sửa (#33, commit `6473c0a`), kiểm tra lại 09/12 |
 
 Lỗi vòng import `asset.entity` ↔ `asset-history.entity` (issue #13) **đã được sửa** trên `develop` — xác nhận ngày 09/11.
 

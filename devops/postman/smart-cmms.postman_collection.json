@@ -1127,7 +1127,7 @@
             "url": "{{baseUrl}}/assets/{{assetId}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"manufacturer\": \"Atlas Copco Việt Nam\",\n  \"operatingHours\": 1500\n}"
+              "raw": "{\n  \"manufacturer\": \"Atlas Copco Việt Nam\"\n}"
             }
           },
           "event": [
@@ -1138,6 +1138,35 @@
                 "exec": [
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                   "pm.test('Nhà sản xuất đã đổi', () => pm.expect(pm.response.json().data.manufacturer).to.eql('Atlas Copco Việt Nam'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Không cho sửa giờ vận hành trực tiếp (409)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/assets/{{assetId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operatingHours\": 999999\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Báo phải cập nhật qua chỉ số đồng hồ', () => pm.expect(pm.response.json().message).to.match(/reading|meter/i));"
                 ]
               }
             }
