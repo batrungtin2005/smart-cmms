@@ -4,9 +4,9 @@ Bộ kiểm thử API của Smart CMMS, chạy được bằng Postman (giao di�
 
 | File | Nội dung |
 |---|---|
-| `smart-cmms.postman_collection.json` | 81 request, 285 kiểm tra, chia theo module |
+| `smart-cmms.postman_collection.json` | 82 request, 289 kiểm tra, chia theo module |
 | `local.postman_environment.json` | Biến môi trường local: `baseUrl`, tài khoản test |
-| `seed-test-users.sql` | Tạo 3 vai trò + 3 tài khoản test (`qa_admin`, `qa_manager`, `qa_tech`, mật khẩu `Test@123`) |
+| `seed-test-users.sql` | Tạo 4 vai trò + 5 tài khoản test (`qa_admin`, `qa_manager`, `qa_tech`, `qa_tech2`, thủ kho `qa_kho`; mật khẩu `Test@123`) |
 
 Danh sách test case và kết quả: [`../test-plans/02_api_test_cases.md`](../test-plans/02_api_test_cases.md).
 
