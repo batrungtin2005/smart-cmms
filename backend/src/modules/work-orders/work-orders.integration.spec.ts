@@ -392,8 +392,16 @@ postgresDescribe("WorkOrdersModule HTTP + PostgreSQL", () => {
       page: 2,
       limit: 2,
       totalPages: 3,
+      hasNextPage: true,
+      hasPrevPage: true,
     });
     expect(response.body.data.items).toHaveLength(2);
+    const byAssetSearch = await api()
+      .get(base)
+      .query({ search: "Test asset", status: "ALL", priority: "", limit: 10 })
+      .set("Authorization", auth("manager"))
+      .expect(200);
+    expect(byAssetSearch.body.data.meta.total).toBeGreaterThanOrEqual(7);
     const filtered = await api()
       .get(base)
       .query({ assignedTechnicianId: ids.otherTech, status: "ASSIGNED" })

@@ -22,6 +22,8 @@ import { CreateWorkOrderDto } from "./dto/create-work-order.dto";
 import {
   MyWorkOrdersQueryDto,
   QueryWorkOrdersDto,
+  WORK_ORDER_SORT_FIELDS,
+  WorkOrderSortField,
 } from "./dto/query-work-orders.dto";
 import { WorkOrder } from "./entities/work-order.entity";
 import { WorkOrderPart } from "./entities/work-order-part.entity";
@@ -194,49 +196,98 @@ export class WorkOrdersService {
     query: MyWorkOrdersQueryDto,
     assignedTechnicianId?: string,
   ) {
+    const createdFrom = query?.createdFrom?.trim()
+      ? /^\d{4}-\d{2}-\d{2}$/.test(query.createdFrom.trim())
+        ? `${query.createdFrom.trim()}T00:00:00.000+07:00`
+        : query.createdFrom.trim()
+      : undefined;
+    const createdTo = query?.createdTo?.trim()
+      ? /^\d{4}-\d{2}-\d{2}$/.test(query.createdTo.trim())
+        ? `${query.createdTo.trim()}T23:59:59.999+07:00`
+        : query.createdTo.trim()
+      : undefined;
     if (
-      query.createdFrom &&
-      query.createdTo &&
-      new Date(query.createdFrom) > new Date(query.createdTo)
+      createdFrom &&
+      createdTo &&
+      new Date(createdFrom) > new Date(createdTo)
     ) {
       throw new BadRequestException("createdTo phải từ createdFrom trở đi");
     }
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
+    const status =
+      query?.status && String(query.status).trim().toUpperCase() !== "ALL"
+        ? (String(query.status).trim().toUpperCase() as WorkOrderStatus)
+        : undefined;
+    const priority =
+      query?.priority && String(query.priority).trim().toUpperCase() !== "ALL"
+        ? (String(query.priority).trim().toUpperCase() as WorkOrderPriority)
+        : undefined;
+    const type =
+      query?.type && String(query.type).trim().toUpperCase() !== "ALL"
+        ? (String(query.type).trim().toUpperCase() as WorkOrderType)
+        : undefined;
+    const assetId = query?.assetId?.trim() || undefined;
+    const scheduleId = query?.scheduleId?.trim() || undefined;
+    const techId = assignedTechnicianId?.trim() || undefined;
+    const rawSearch = query?.search?.trim() || "";
+    const overdueOnly = query?.overdueOnly === true;
+    const sortBy: WorkOrderSortField =
+      query?.sortBy &&
+      (WORK_ORDER_SORT_FIELDS as readonly string[]).includes(query.sortBy)
+        ? query.sortBy
+        : "createdAt";
+    const sortOrder: "ASC" | "DESC" =
+      query?.sortOrder === "ASC" ? "ASC" : "DESC";
+
     const qb = this.summaryQuery(this.workOrders);
-    if (assignedTechnicianId)
+    if (techId)
       qb.andWhere("wo.assignedTechnicianId = :assignedTechnicianId", {
-        assignedTechnicianId,
+        assignedTechnicianId: techId,
       });
-    if (query.assetId)
-      qb.andWhere("wo.assetId = :assetId", { assetId: query.assetId });
-    if (query.status)
-      qb.andWhere("wo.status = :status", { status: query.status });
-    if (query.priority)
-      qb.andWhere("wo.priority = :priority", { priority: query.priority });
-    if (query.type) qb.andWhere("wo.type = :type", { type: query.type });
-    if (query.createdFrom)
-      qb.andWhere("wo.createdAt >= :createdFrom", {
-        createdFrom: query.createdFrom,
-      });
-    if (query.createdTo)
-      qb.andWhere("wo.createdAt <= :createdTo", { createdTo: query.createdTo });
-    if (query.search) {
-      const search = `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
+    if (assetId) qb.andWhere("wo.assetId = :assetId", { assetId });
+    if (scheduleId) qb.andWhere("wo.scheduleId = :scheduleId", { scheduleId });
+    if (status) qb.andWhere("wo.status = :status", { status });
+    if (priority) qb.andWhere("wo.priority = :priority", { priority });
+    if (type) qb.andWhere("wo.type = :type", { type });
+    if (overdueOnly) {
       qb.andWhere(
-        "(wo.workOrderCode ILIKE :search OR wo.title ILIKE :search)",
+        "wo.scheduledEndDate IS NOT NULL AND wo.scheduledEndDate < (clock_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND wo.status NOT IN (:...terminalStatuses)",
+        {
+          terminalStatuses: [
+            WorkOrderStatus.CLOSED,
+            WorkOrderStatus.CANCELLED,
+          ],
+        },
+      );
+    }
+    if (createdFrom)
+      qb.andWhere("wo.createdAt >= :createdFrom", { createdFrom });
+    if (createdTo) qb.andWhere("wo.createdAt <= :createdTo", { createdTo });
+    if (rawSearch) {
+      const search = `%${rawSearch.replace(/[\\%_]/g, "\\$&")}%`;
+      qb.andWhere(
+        "(wo.workOrderCode ILIKE :search OR wo.title ILIKE :search OR asset.assetCode ILIKE :search OR asset.name ILIKE :search)",
         { search },
       );
     }
     const [items, total] = await qb
-      .orderBy("wo.createdAt", "DESC")
+      .orderBy(`wo.${sortBy}`, sortOrder)
       .addOrderBy("wo.id", "DESC")
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+    const totalPages = Math.ceil(total / limit);
     return {
       items,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
     };
   }
 
