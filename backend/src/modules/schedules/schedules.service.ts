@@ -7,7 +7,15 @@ import { MaintenanceSchedule, ScheduleType } from "./entities/maintenance-schedu
 import { AssetReading } from "./entities/asset-reading.entity";
 import { ScheduleTrigger } from "./entities/schedule-trigger.entity";
 import { PmActor, requirePmManager, lockPm, OPEN_STATUSES } from "./pm.types";
-import { QuerySchedulesDto, ScheduleDto, UpdateScheduleDto, ScheduleActivationDto, PmPageDto } from "./dto/schedule.dto";
+import {
+  PmPageDto,
+  QuerySchedulesDto,
+  SCHEDULE_SORT_FIELDS,
+  ScheduleActivationDto,
+  ScheduleDto,
+  ScheduleSortField,
+  UpdateScheduleDto,
+} from "./dto/schedule.dto";
 import { evaluateSchedule } from "./schedule-evaluator";
 
 @Injectable()
@@ -90,7 +98,7 @@ export class SchedulesService {
     const reading = parameter ? await manager.findOne(AssetReading, { where: { assetId: schedule.assetId, parameter, isCurrentVersion: true }, order: { measuredAt: "DESC" } }) : null;
     const result = evaluateSchedule(schedule, reading, now);
     const open = await this.openOrder(manager, schedule.id);
-    const asset = await manager.findOneBy(Asset, { id: schedule.assetId });
+    const asset = schedule.asset ?? await manager.findOneBy(Asset, { id: schedule.assetId });
     return { ...result, due: result.due && !open && !!asset?.isActive && asset.status !== "DECOMMISSIONED",
       state: !asset?.isActive || asset.status === "DECOMMISSIONED" ? "ASSET_UNAVAILABLE" : open ? "WORK_ORDER_OPEN" : result.state,
       conditionState: result.state, blockingWorkOrderId: open?.id ?? null, latestReading: reading };
@@ -103,26 +111,133 @@ export class SchedulesService {
   }
   async list(query: QuerySchedulesDto, actor: PmActor, dueOnly = false) {
     requirePmManager(actor);
-    const qb = this.db.getRepository(MaintenanceSchedule).createQueryBuilder("s");
-    if (query.assetId) qb.andWhere("s.assetId = :assetId", { assetId: query.assetId });
-    if (query.scheduleType) qb.andWhere("s.scheduleType = :type", { type: query.scheduleType });
-    if (query.active) qb.andWhere("s.isActive = :active", { active: query.active === "true" });
-    // /due evaluates the filtered set before pagination so no due rows disappear between pages.
-    if (dueOnly) {
-      const rows = await qb.orderBy("s.id", "ASC").getMany();
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
+    const assetId = query?.assetId?.trim() || undefined;
+    const scheduleType =
+      query?.scheduleType && String(query.scheduleType).trim().toUpperCase() !== "ALL"
+        ? (String(query.scheduleType).trim().toUpperCase() as ScheduleType)
+        : undefined;
+    const activeRaw = query?.active !== undefined ? String(query.active).trim().toLowerCase() : "";
+    const active = activeRaw === "true" || activeRaw === "false" ? activeRaw : undefined;
+    const priority =
+      query?.priority && String(query.priority).trim().toUpperCase() !== "ALL"
+        ? String(query.priority).trim().toUpperCase()
+        : undefined;
+    const stateFilter =
+      query?.state && String(query.state).trim().toUpperCase() !== "ALL"
+        ? String(query.state).trim().toUpperCase()
+        : undefined;
+    const rawSearch = query?.search?.trim() || "";
+    const hasSortBy =
+      !!query?.sortBy && (SCHEDULE_SORT_FIELDS as readonly string[]).includes(query.sortBy);
+    const sortColumn = hasSortBy
+      ? `s.${query.sortBy as ScheduleSortField}`
+      : dueOnly
+        ? "s.id"
+        : "s.createdAt";
+    const sortOrder: "ASC" | "DESC" =
+      query?.sortOrder === "ASC" || query?.sortOrder === "DESC"
+        ? query.sortOrder
+        : dueOnly
+          ? "ASC"
+          : "DESC";
+
+    const qb = this.db
+      .getRepository(MaintenanceSchedule)
+      .createQueryBuilder("s")
+      .leftJoin("s.asset", "asset")
+      .addSelect([
+        "asset.id",
+        "asset.assetCode",
+        "asset.name",
+        "asset.status",
+        "asset.operatingHours",
+        "asset.isActive",
+      ]);
+
+    if (assetId) qb.andWhere("s.assetId = :assetId", { assetId });
+    if (scheduleType) qb.andWhere("s.scheduleType = :type", { type: scheduleType });
+    if (active) qb.andWhere("s.isActive = :active", { active: active === "true" });
+    if (priority) qb.andWhere("s.priority = :priority", { priority });
+    if (rawSearch) {
+      const search = `%${rawSearch.replace(/[\\%_]/g, "\\$&")}%`;
+      qb.andWhere(
+        "(s.scheduleCode ILIKE :search OR s.title ILIKE :search OR s.measurementLocation ILIKE :search OR asset.assetCode ILIKE :search OR asset.name ILIKE :search)",
+        { search },
+      );
+    }
+
+    qb.orderBy(sortColumn, sortOrder);
+    if (sortColumn !== "s.id") {
+      qb.addOrderBy("s.id", "ASC");
+    }
+
+    // /due and evaluation-state filters evaluate the filtered set before pagination so matching rows never vanish across pages.
+    if (dueOnly || stateFilter) {
+      const rows = await qb.getMany();
       const evaluated = [];
       for (const schedule of rows) {
         const evaluation = await this.state(this.db.manager, schedule);
-        if (evaluation.due || evaluation.state === "UPCOMING") evaluated.push({ ...schedule, evaluation });
+        if (dueOnly && !(evaluation.due || evaluation.state === "UPCOMING")) continue;
+        if (stateFilter && evaluation.state !== stateFilter) continue;
+        evaluated.push({ ...schedule, evaluation });
       }
-      return { items: evaluated.slice((query.page - 1) * query.limit, query.page * query.limit), meta: { total: evaluated.length, page: query.page, limit: query.limit } };
+      const total = evaluated.length;
+      const totalPages = Math.ceil(total / limit);
+      return {
+        items: evaluated.slice((page - 1) * limit, page * limit),
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      };
     }
-    const [items, total] = await qb.orderBy("s.createdAt", "DESC").addOrderBy("s.id", "ASC").skip((query.page - 1) * query.limit).take(query.limit).getManyAndCount();
-    return { items, meta: { total, page: query.page, limit: query.limit } };
+
+    const [rows, total] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    const items = [];
+    for (const schedule of rows) {
+      items.push({
+        ...schedule,
+        evaluation: await this.state(this.db.manager, schedule),
+      });
+    }
+    const totalPages = Math.ceil(total / limit);
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+    };
   }
   async workOrders(id: string, query: PmPageDto, actor: PmActor) {
     await this.detail(id, actor);
-    const [items, total] = await this.db.getRepository(ScheduleTrigger).findAndCount({ where: { scheduleId: id }, relations: { workOrder: true }, order: { cycle: "DESC" }, skip: (query.page - 1) * query.limit, take: query.limit });
-    return { items, meta: { total, page: query.page, limit: query.limit } };
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
+    const [items, total] = await this.db.getRepository(ScheduleTrigger).findAndCount({ where: { scheduleId: id }, relations: { workOrder: true }, order: { cycle: "DESC" }, skip: (page - 1) * limit, take: limit });
+    const totalPages = Math.ceil(total / limit);
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+    };
   }
 }
