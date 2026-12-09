@@ -24,23 +24,39 @@ async function runZentechMasterSeed() {
     console.log('✅ Kết nối database thành công!');
 
     // Apply schema/migrations separately before seeding data.
+    await client.query('BEGIN');
 
-    // BƯỚC 2: SEED 7 PHÂN XƯỞNG & VỊ TRÍ ZENTECH
+    // BƯỚC 2: SEED 7 PHÂN XƯỞNG & VỊ TRÍ ZENTECH (IDEMPOTENT THEO CẢ id VÀ code)
     console.log('\n🏭 Đang khởi tạo 7 vị trí phân xưởng & trạm tiện ích Zentech...');
     await client.query(`
+      WITH seed_locs(id, code, name, description) AS (
+        VALUES
+          ('a0000000-0000-0000-0000-000000000001'::uuid, 'LOC-FAC-01', 'Tổ hợp Nhà máy Cơ điện tử Zentech', 'Khu liên hợp sản xuất công nghiệp kỹ thuật cao'),
+          ('a0000000-0000-0000-0000-000000000002'::uuid, 'LOC-WS-A', 'Phân xưởng Gia công Cơ khí Chính xác CNC', 'Gia công phay, tiện, mài CNC chính xác micro'),
+          ('a0000000-0000-0000-0000-000000000003'::uuid, 'LOC-WS-B', 'Phân xưởng Dập Thủy lực & Kim loại tấm', 'Cắt laser fiber, chấn tôn CNC và dập vuốt thủy lực'),
+          ('a0000000-0000-0000-0000-000000000004'::uuid, 'LOC-WS-C', 'Phân xưởng Đúc Áp lực & Nhiệt luyện', 'Đúc nhôm áp lực cao và lò tôi ram chân không'),
+          ('a0000000-0000-0000-0000-000000000005'::uuid, 'LOC-LINE-01', 'Dây chuyền Robot Hàn & Lắp ráp Tự động', 'Cụm Robot 6 trục hàn MIG/MAG và ghép nối khung vỏ'),
+          ('a0000000-0000-0000-0000-000000000006'::uuid, 'LOC-LINE-02', 'Dây chuyền Đóng gói & Xếp Pallet Tự động', 'Hệ thống băng tải thông minh và robot palletizer'),
+          ('a0000000-0000-0000-0000-000000000007'::uuid, 'LOC-UTIL', 'Trạm Tiện ích Khí nén & Biến áp Trạm', 'Hệ thống máy nén khí trục vít, sấy khí và biến áp trạm')
+      ),
+      updated AS (
+        UPDATE locations l
+        SET
+          name = s.name,
+          description = s.description,
+          is_active = TRUE,
+          updated_at = NOW()
+        FROM seed_locs s
+        WHERE l.code = s.code OR l.id = s.id
+        RETURNING l.id, l.code
+      )
       INSERT INTO locations (id, code, name, description, is_active)
-      VALUES
-        ('a0000000-0000-0000-0000-000000000001', 'LOC-FAC-01', 'Tổ hợp Nhà máy Cơ điện tử Zentech', 'Khu liên hợp sản xuất công nghiệp kỹ thuật cao', TRUE),
-        ('a0000000-0000-0000-0000-000000000002', 'LOC-WS-A', 'Phân xưởng Gia công Cơ khí Chính xác CNC', 'Gia công phay, tiện, mài CNC chính xác micro', TRUE),
-        ('a0000000-0000-0000-0000-000000000003', 'LOC-WS-B', 'Phân xưởng Dập Thủy lực & Kim loại tấm', 'Cắt laser fiber, chấn tôn CNC và dập vuốt thủy lực', TRUE),
-        ('a0000000-0000-0000-0000-000000000004', 'LOC-WS-C', 'Phân xưởng Đúc Áp lực & Nhiệt luyện', 'Đúc nhôm áp lực cao và lò tôi ram chân không', TRUE),
-        ('a0000000-0000-0000-0000-000000000005', 'LOC-LINE-01', 'Dây chuyền Robot Hàn & Lắp ráp Tự động', 'Cụm Robot 6 trục hàn MIG/MAG và ghép nối khung vỏ', TRUE),
-        ('a0000000-0000-0000-0000-000000000006', 'LOC-LINE-02', 'Dây chuyền Đóng gói & Xếp Pallet Tự động', 'Hệ thống băng tải thông minh và robot palletizer', TRUE),
-        ('a0000000-0000-0000-0000-000000000007', 'LOC-UTIL', 'Trạm Tiện ích Khí nén & Biến áp Trạm', 'Hệ thống máy nén khí trục vít, sấy khí và biến áp trạm', TRUE)
-      ON CONFLICT (code) DO UPDATE SET
-        name = EXCLUDED.name,
-        description = EXCLUDED.description,
-        is_active = TRUE;
+      SELECT s.id, s.code, s.name, s.description, TRUE
+      FROM seed_locs s
+      WHERE NOT EXISTS (
+        SELECT 1 FROM locations l WHERE l.code = s.code OR l.id = s.id
+      )
+      ON CONFLICT DO NOTHING;
     `);
     console.log('✅ Đã nạp thành công 7 phân xưởng & trạm tiện ích Zentech!');
 
@@ -83,15 +99,19 @@ async function runZentechMasterSeed() {
       ON CONFLICT (asset_id, part_id) DO UPDATE SET
           standard_quantity = EXCLUDED.standard_quantity,
           replacement_interval_hours = EXCLUDED.replacement_interval_hours,
-          is_critical = EXCLUDED.is_critical;
+          replacement_interval_days = EXCLUDED.replacement_interval_days,
+          is_critical = EXCLUDED.is_critical,
+          installation_position = EXCLUDED.installation_position,
+          notes = EXCLUDED.notes,
+          updated_at = NOW();
     `);
     console.log('✅ Đã thiết lập xong định mức linh kiện (BOM)!');
 
-    // BƯỚC 6: TẠO MẪU NHẬT KÝ LỊCH SỬ BẢO TRÌ BAN ĐẦU
+    // BƯỚC 6: TẠO MẪU NHẬT KÝ LỊCH SỬ BẢO TRÌ BAN ĐẦU (IDEMPOTENT - KHÔNG NHÂN ĐÔI BẢN GHI)
     console.log('\n📋 Đang nạp mẫu nhật ký lịch sử bảo trì (Audit Logs)...');
     await client.query(`
       INSERT INTO asset_maintenance_history (
-          id, asset_id, event_type, title, description,
+          asset_id, event_type, title, description,
           breakdown_time, repair_start_time, repair_end_time,
           downtime_hours, actual_repair_time_hours, operating_hours_at_failure,
           time_between_failures_hours, is_failure_counted, failure_cause, action_taken,
@@ -99,7 +119,6 @@ async function runZentechMasterSeed() {
           created_at
       )
       SELECT
-          uuid_generate_v4(),
           a.id,
           'PREVENTIVE_MAINTENANCE'::maintenance_event_type_enum,
           'Bảo dưỡng định kỳ 2000 giờ máy - Phân xưởng Zentech',
@@ -109,8 +128,8 @@ async function runZentechMasterSeed() {
           NOW() - INTERVAL '15 days' + INTERVAL '3 hours',
           0.00,
           3.00,
-          a.operating_hours - 200,
-          a.operating_hours - 200,
+          GREATEST(0, a.operating_hours - 200),
+          GREATEST(0, a.operating_hours - 200),
           FALSE,
           'Bảo trì phòng ngừa theo kế hoạch',
           'Thay mỡ bôi trơn trục chính, vệ sinh lọc gió tủ điện điều khiển',
@@ -125,9 +144,18 @@ async function runZentechMasterSeed() {
           NOW() - INTERVAL '15 days'
       FROM assets a
       WHERE a.asset_code IN ('AST-001', 'AST-002', 'AST-005', 'AST-010')
+        AND NOT EXISTS (
+          SELECT 1
+          FROM asset_maintenance_history h
+          WHERE h.asset_id = a.id
+            AND h.title = 'Bảo dưỡng định kỳ 2000 giờ máy - Phân xưởng Zentech'
+        )
+      ORDER BY a.asset_code ASC
       LIMIT 4;
     `);
     console.log('✅ Đã nạp thành công mẫu nhật ký lịch sử!');
+
+    await client.query('COMMIT');
 
     // TỔNG KẾT HỆ THỐNG
     const statsQuery = await client.query(`
@@ -157,6 +185,7 @@ async function runZentechMasterSeed() {
     console.log('================================================================\n');
 
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('❌ Lỗi khi thực thi seed dữ liệu Zentech:', error);
     process.exit(1);
   } finally {

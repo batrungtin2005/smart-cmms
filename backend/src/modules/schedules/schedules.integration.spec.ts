@@ -282,7 +282,22 @@ postgresDescribe("PM schedules and Excel HTTP + PostgreSQL", () => {
     expect(history.body.data.items).toHaveLength(1);
     expect(history.body.data.items[0].snapshot.reason).toBe("DUE");
     const listing = await api().get(`${pm}/due`).query({ assetId: asset.id }).set("Authorization", auth("manager")).expect(200);
-    expect(listing.body.data.meta.total).toBe(0);
+    expect(listing.body.data.meta).toEqual({
+      total: 0,
+      page: 1,
+      limit: 20,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPrevPage: false,
+    });
+    const allSchedules = await api()
+      .get(pm)
+      .query({ search: "PM asset", scheduleType: "ALL", active: "ALL", page: 1, limit: 10 })
+      .set("Authorization", auth("manager"))
+      .expect(200);
+    expect(allSchedules.body.data.meta.total).toBeGreaterThanOrEqual(2);
+    expect(allSchedules.body.data.items[0].asset).toMatchObject({ id: asset.id, name: "PM asset" });
+    expect(allSchedules.body.data.items[0].evaluation).toBeDefined();
   });
 
   it("advances the day cycle only on acceptance, keeps rework in the same cycle", async () => {

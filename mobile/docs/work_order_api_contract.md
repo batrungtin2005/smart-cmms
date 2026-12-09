@@ -78,8 +78,20 @@ Mỗi operation có `operationUuid`, `type`, `targetId` (UUID Work Order), `occu
 - REQUEST_MATERIALS gửi `{items:[{partId,quantity}],notes}`. CANCEL_MATERIAL_REQUEST gửi `{requestId,reason}` hoặc `{requestOperationUuid,reason}` cho yêu cầu tạo offline. Metadata hiển thị/cache không đi vào DTO.
 - Lưu nguyên request trước HTTP. Gửi lại cùng UUID/request để nhận receipt `replayed`; không đổi phiên bản hoặc tạo UUID mới khi mất phản hồi. Backend dùng `occurredAt` cho lịch sử/giờ sửa; giờ sai hoặc phiên bản cũ có thể bị từ chối.
 - Kết quả `{results:[{operationUuid,status,retryable,...}]}`: SYNCED có `targetId`, `sequence`, `data`; CONFLICT/FAILED có `code`, `error`. Mobile xác minh receipt khớp UUID trước khi cập nhật SQLite.
-- Lỗi mạng/5xx/kết quả chưa rõ giữ FAILED có thể thử lại. `TEMPORARY_FAILURE`/`DEPENDENCY_PENDING` thử lại cùng request. Lỗi cuối cùng chặn cả chuỗi của công việc đó; công việc độc lập vẫn được gửi. 401/403 của toàn request dừng phiên; HTTP_403 trong kết quả operation báo xung đột phân công.
+- Lỗi mạng/5xx/kết quả chưa rõ giữ FAILED có thể thử lại. `TEMPORARY_FAILURE`/`DEPENDENCY_PENDING` thử lại cùng request. Lỗi cuối cùng chặn cả chuỗi của công việc đó; công việc độc lập vẫn được gửi. 401/403 của toàn request dừng gửi; HTTP_403 trong kết quả operation báo xung đột phân công.
 - Sau khi chuỗi thành công, tải lại công việc và vật tư; thay cache/projection trong transaction. Xử lý xung đột bằng xác nhận lấy dữ liệu máy chủ, lưu nguyên lịch sử thao tác/báo cáo; không tự ghi đè máy chủ.
 - POST online chưa rõ kết quả không tự chuyển thành thao tác hàng đợi mới. Bản nháp được đánh dấu cần kiểm tra trước khi gửi HTTP; đọc cache không mở khóa gửi tiếp. Yêu cầu offline được ghi cùng việc xóa vật tư đang soạn trong một transaction, tránh khôi phục lại bản nháp đã gửi khi app đóng giữa chừng.
 
 iOS và điện thoại thật vẫn cần kiểm thử. Bản web và Work Order mẫu không dùng lớp lưu trữ Work Order SQLite này.
+
+## Tuần 6 — Retry/Discard (09/12)
+
+Backend lưu receipt terminal theo UUID; gửi lại UUID có CONFLICT vẫn nhận kết quả cũ. Nút Retry phân biệt:
+
+- PENDING/FAILED retryable: gửi lại nguyên UUID, thời điểm, payload và phiên bản đã freeze; không rebase kết quả chưa rõ.
+- Một CONFLICT đã xác nhận: đọc chi tiết/vật tư mới, kiểm tra lại nghiệp vụ, tạo UUID/occurredAt/expectedSequence mới. `retryOf` chỉ nằm trong metadata SQLite, không gửi vào DTO. Receipt và envelope của bản cũ giữ nguyên.
+- Còn thao tác phụ thuộc/cùng phiếu: không Retry riêng một bước. Discard các thay đổi đã bị từ chối, tải dữ liệu máy chủ rồi nhập lại theo thứ tự. IDEMPOTENCY_KEY_REUSED/lỗi validate yêu cầu kiểm tra lại, không tự phát sinh intent mới.
+
+Discard chỉ thực hiện khi có mạng và không còn kết quả chưa rõ; đọc lại server thành công mới bỏ projection và đánh dấu các thao tác của phiếu đã xử lý. Giữ lịch sử và bản nháp đang có; không gọi API hủy yêu cầu vật tư trên server.
+
+Thiếu kho thực tế hiện phát sinh tại `/material-requests/:id/approve` (WAREHOUSE_KEEPER/Admin), không phải lúc TECHNICIAN gửi REQUEST_MATERIALS. UI hiển thị nguyên lý do kho khi receipt cung cấp và số lượng đã lưu; không coi toàn bộ HTTP_409 là thiếu kho hoặc bịa số tồn hiện tại. Live test kiểm tra đúng chỗ này, smoke test UI dùng receipt mẫu cho thông báo kho.

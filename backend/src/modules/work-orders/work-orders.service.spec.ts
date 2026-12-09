@@ -142,4 +142,138 @@ describe("Work Order input and business rules", () => {
       expect.objectContaining({ lock: { mode: "pessimistic_write" } }),
     );
   });
+
+  it("normalizes Frontend filter defaults (ALL, empty strings, date-only bounds) in QueryWorkOrdersDto", async () => {
+    const parsed = await pipe.transform(
+      {
+        page: "3",
+        limit: "10",
+        status: "ALL",
+        priority: "high",
+        type: "",
+        assetId: "  ",
+        scheduleId: "",
+        search: "  AST-001  ",
+        overdueOnly: "true",
+        createdFrom: "2026-12-01",
+        createdTo: "2026-12-09",
+        sortBy: "priority",
+        sortOrder: "asc",
+      },
+      { type: "query", metatype: QueryWorkOrdersDto },
+    );
+
+    expect(parsed).toMatchObject({
+      page: 3,
+      limit: 10,
+      status: undefined,
+      priority: "HIGH",
+      type: undefined,
+      assetId: undefined,
+      scheduleId: undefined,
+      search: "AST-001",
+      overdueOnly: true,
+      createdFrom: "2026-12-01",
+      createdTo: "2026-12-09",
+      sortBy: "priority",
+      sortOrder: "ASC",
+    });
+
+    await expect(
+      pipe.transform(
+        { createdFrom: "2026-02-30" },
+        { type: "query", metatype: QueryWorkOrdersDto },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      pipe.transform(
+        { sortBy: "passwordHash" },
+        { type: "query", metatype: QueryWorkOrdersDto },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("filters across asset fields, expands date bounds, and computes 1000-WO pagination metadata", async () => {
+    const qb: any = {
+      leftJoin: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[{ id: "wo-11" }], 1000]),
+    };
+    const woRepo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+    const listService = new WorkOrdersService(woRepo as any, { transaction } as any);
+
+    const result = await listService.findAll(
+      {
+        page: 2,
+        limit: 10,
+        search: "100%_CNC",
+        status: "ALL" as any,
+        priority: "HIGH" as any,
+        overdueOnly: true,
+        createdFrom: "2026-12-01",
+        createdTo: "2026-12-09",
+        sortBy: "workOrderCode",
+        sortOrder: "ASC",
+      },
+      manager,
+    );
+
+    expect(qb.andWhere).toHaveBeenCalledWith("wo.priority = :priority", {
+      priority: "HIGH",
+    });
+    expect(qb.andWhere).not.toHaveBeenCalledWith(
+      "wo.status = :status",
+      expect.anything(),
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      "(wo.workOrderCode ILIKE :search OR wo.title ILIKE :search OR asset.assetCode ILIKE :search OR asset.name ILIKE :search)",
+      { search: "%100\\%\\_CNC%" },
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith("wo.createdAt >= :createdFrom", {
+      createdFrom: "2026-12-01T00:00:00.000+07:00",
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith("wo.createdAt <= :createdTo", {
+      createdTo: "2026-12-09T23:59:59.999+07:00",
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining("wo.scheduledEndDate <"),
+      expect.objectContaining({
+        terminalStatuses: [WorkOrderStatus.CLOSED, WorkOrderStatus.CANCELLED],
+      }),
+    );
+    expect(qb.orderBy).toHaveBeenCalledWith("wo.workOrderCode", "ASC");
+    expect(qb.skip).toHaveBeenCalledWith(10);
+    expect(qb.take).toHaveBeenCalledWith(10);
+    expect(result.meta).toEqual({
+      total: 1000,
+      page: 2,
+      limit: 10,
+      totalPages: 100,
+      hasNextPage: true,
+      hasPrevPage: true,
+    });
+  });
+
+  it("rejects reversed createdFrom and createdTo date bounds", async () => {
+    const woRepo = { createQueryBuilder: jest.fn() };
+    const listService = new WorkOrdersService(woRepo as any, { transaction } as any);
+
+    await expect(
+      listService.findAll(
+        {
+          page: 1,
+          limit: 10,
+          createdFrom: "2026-12-10",
+          createdTo: "2026-12-09",
+        },
+        manager,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(woRepo.createQueryBuilder).not.toHaveBeenCalled();
+  });
 });

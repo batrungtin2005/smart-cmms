@@ -4,6 +4,18 @@
 
 Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–6](docs/SV05_TIEN_DO.md).
 
+## Tuần 6 — Thứ Tư 09/12: CONFLICT và Retry/Discard
+
+Nhánh `feat/sv05-conflict-retry-ui`, tạo từ develop `99e47f8`. Trang Trạng thái đồng bộ hiển thị lý do xung đột, hướng xử lý, phụ tùng/số lượng và tồn lúc chọn nếu có. Hai nút **Thử lại (Retry)** / **Hủy thao tác (Discard)** đều có xác nhận, khóa khi mất mạng hoặc đang xử lý.
+
+Retry lỗi chưa rõ kết quả giữ nguyên UUID/envelope đã lưu. Với một xung đột đã xác nhận, app đọc phiếu/vật tư mới nhất, kiểm tra lại trạng thái và tạo lần thử mới bằng UUID/phiên bản mới. SQLite ghi bản mới và đánh dấu bản cũ đã xử lý trong cùng transaction, giữ nguyên receipt/nội dung cũ và bản nháp. Cả sáu loại thao tác được kiểm tra theo nghiệp vụ trước khi gửi; hoàn thành vẫn bị chặn nếu còn vật tư PENDING.
+
+Phiếu còn nhiều thao tác liên quan không được rebase riêng một bước; người dùng Discard cả thay đổi của phiếu để tải dữ liệu máy chủ rồi nhập lại theo thứ tự. Thao tác chưa rõ kết quả phải thử lại cùng UUID trước khi Discard. Mã bị dùng cho nội dung khác và lỗi validate cần kiểm tra/nhập lại.
+
+Backend hiện kiểm tra thiếu kho tại endpoint thủ kho duyệt, mobile chỉ tạo yêu cầu PENDING. Giao diện có thể hiển thị lý do kho khi nhận receipt đó; test giao diện dùng phản hồi mẫu, test API thật kiểm tra 409 ở bước duyệt và tồn không âm. Dùng nguyên backend của nhóm.
+
+Ngày 09/12: analyzer sạch, **181 unit/widget tests đạt**, **4 kịch bản HTTP + SQLite thật đạt**. Đã kiểm tra lệnh `node mobile/tool/change_conflict_demo.mjs android` trên phiếu có nhãn thử riêng. Lệnh demo/test chi tiết ở [HUONG_DAN_DEMO.md](HUONG_DAN_DEMO.md); báo cáo `build/verification/conflict-retry-live-report.json`. APK demo cũ chưa có UI mới; chạy/build từ source. iOS và kiểm thử trên điện thoại thật vẫn theo kế hoạch sau.
+
 ## Tuần 6 — Thứ Ba 08/12: kiểm thử QR 300 thiết bị
 
 Nhánh `test/sv05-qr-300-assets`, tạo từ develop `85d9b9b` đã gộp phần lịch sử Thứ Hai. Chỉ bổ sung kiểm thử và tài liệu mobile; dùng nguyên API/seed của nhóm.

@@ -1,6 +1,19 @@
 # SV05 — Tiến độ mobile tuần 1–6
 
-**Cập nhật:** 08/12/2026. **Nhánh hiện tại:** `test/sv05-qr-300-assets`.
+**Cập nhật:** 09/12/2026. **Nhánh hiện tại:** `feat/sv05-conflict-retry-ui`.
+
+## Tuần 6 — Thứ Tư 09/12/2026
+
+- Tạo nhánh mới từ develop `99e47f8`, đã gộp nhiệm vụ Thứ Ba (PR #53). Chỉ sửa mobile, dùng nguyên API/backend của nhóm.
+- `sync_queue_page.dart`: thông báo lỗi/hướng xử lý, phụ tùng/số lượng, tồn khi chọn; nút Retry và Discard có xác nhận. Khóa thao tác khi offline/đang gửi; giữ lịch sử đã retry/discard để đối chiếu.
+- Lỗi mạng/kết quả chưa rõ: Retry cùng UUID và envelope. Xung đột đã xác nhận: tải phiếu và vật tư mới, kiểm tra trạng thái/người nhận/bản nháp/vật tư rồi tạo một intent mới liên kết `retryOf`. Ghi cũ đã xử lý + bản mới + projection trong cùng transaction SQLite, không đổi schema 2.
+- Kiểm tra đủ sáu loại thao tác, gồm chặn hoàn thành khi còn PENDING và ánh xạ hủy yêu cầu offline sang request ID thật. Không rebase một bước khi còn thao tác phụ thuộc; Discard cả chuỗi đã rõ kết quả rồi nhập lại. Không tạo intent mới từ UUID va chạm hoặc lỗi validate.
+- Discard dùng dữ liệu server vừa đọc; giữ nguyên receipt/nội dung cũ và bản nháp đang có. Lỗi đọc/quyền không biến thành báo thành công; thao tác có kết quả chưa rõ chưa được discard.
+- Backend kiểm tra tồn kho khi thủ kho duyệt, Sync REQUEST_MATERIALS vẫn chỉ tạo PENDING. Không gán nhầm 409 duyệt kho thành CONFLICT đồng bộ. Smoke test UI dùng mẫu `Part is inactive or stock is insufficient` để kiểm tra thông báo kho và số lượng.
+- `flutter analyze` sạch; **181 unit/widget tests đạt**, bốn bộ live opt-in được bỏ qua trong lượt mặc định. Có thêm 15 test Retry/SQLite và 4 smoke test UI; bộ widget mở rộng Thứ Năm vẫn theo kế hoạch riêng.
+- **4 kịch bản API thật đạt**: Retry CONFLICT bằng UUID/sequence mới, giữ receipt cũ; mất phản hồi sau commit + mở lại SQLite thì Retry đúng UUID và không tạo trùng; Discard giữ bản nháp/lịch sử; hai yêu cầu vật tư 6 đơn vị, tồn 10 → 4, lần duyệt sau trả 409 và tồn vẫn 4.
+- Backend build đạt; kiểm tra lệnh demo đổi phiên bản bằng `change_conflict_demo.mjs` đạt trên phiếu SV05 riêng. Các fixture chỉ ghi `smart_cmms_mobile_dev` ở localhost. Báo cáo `build/verification/conflict-retry-live-report.json`, log `dec09-*`; `.env`, credential, fixture, report và APK không đưa vào Git.
+- Hôm nay chưa build APK demo mới hoặc chạy UI Android native; các kết quả Android 300 ảnh bên dưới thuộc ngày 08/12. iOS/điện thoại thật còn chờ môi trường/thiết bị. Tiếp theo: Thứ Năm kiểm thử widget lịch sử và CONFLICT mở rộng.
 
 ## Tuần 6 — Thứ Ba 08/12/2026
 
