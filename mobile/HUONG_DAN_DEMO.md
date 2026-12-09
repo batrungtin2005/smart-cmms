@@ -4,7 +4,7 @@ Dành cho máy Windows hiện tại. Dùng PowerShell trong VS Code; mở Docker
 
 ## 1. Bật backend
 
-Nhánh nhiệm vụ Thứ Ba: `test/sv05-qr-300-assets`, tạo từ develop `85d9b9b` ngày 08/12/2026, đã có lịch sử bảo trì của Thứ Hai. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
+Nhánh nhiệm vụ Thứ Tư: `feat/sv05-conflict-retry-ui`, tạo từ develop `99e47f8` ngày 09/12/2026, đã có phần Thứ Hai/Thứ Ba. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
 
 ```powershell
 cd D:\Tuan3
@@ -121,6 +121,46 @@ Script build APK kiểm thử trước, mở giả lập ẩn nếu chưa chạy
 
 Kết quả: `mobile/build/verification/qr-300-fixture.json`, `qr-300-live-report.json`, `qr-300-native-report.json`. Dữ liệu thử, APK và báo cáo được Git bỏ qua; không chứa token/mật khẩu. Kiểm tra ảnh trên giả lập chưa thay cho kiểm tra lấy nét/ánh sáng khi quét tem bằng camera điện thoại thật.
 
+## Thứ Tư tuần 6 (09/12): thử Retry / Discard
+
+Chạy source mới theo bước 3; APK demo ngày 29/11 chưa có hai nút mới.
+
+1. Bật backend. Tạo phiếu thử mới tại gốc dự án:
+
+```powershell
+node mobile/tool/prepare_sync_fixture.mjs
+$demo = Get-Content mobile/build/verification/sync-live-fixture.json -Raw | ConvertFrom-Json
+$demo.orders.android
+```
+
+2. Đăng nhập app, mở đúng mã phiếu vừa in ra, **Bắt đầu làm** khi còn mạng. Tắt mạng riêng giả lập bằng các lệnh ở mục tuần 4–5 bên dưới, rồi bấm **Tạm dừng** với lý do. Chỉ tạo một thao tác trong lượt demo này.
+3. Khi giả lập vẫn offline, dùng terminal tại gốc dự án để thay đổi phiên bản phiếu trên máy chủ:
+
+```powershell
+node mobile/tool/change_conflict_demo.mjs android
+```
+
+4. Bật lại mạng giả lập, vào **Trạng thái đồng bộ** → **Đồng bộ ngay** nếu app chưa tự gửi. Thao tác báo **Xung đột, cần kiểm tra**.
+5. Thử **Thử lại (Retry)** → đọc hộp xác nhận → **Thử lại**: app tải phiếu mới nhất, tạo lần thử mới; bản bị từ chối vẫn giữ trong lịch sử. Khi thành công, bản mới báo **Đã đồng bộ**.
+6. Muốn thử **Hủy thao tác (Discard)**: dùng phiếu `$demo.orders.androidConflict`, lặp lại bước 2–4 với lệnh `node mobile/tool/change_conflict_demo.mjs androidConflict`. Chọn Discard → xác nhận: app lấy lại dữ liệu máy chủ, dừng áp dụng thay đổi của phiếu trên máy; giữ nội dung và bản nháp đang có.
+
+Retry sau timeout/mất phản hồi giữ nguyên UUID và nội dung. Retry xung đột đã xác nhận tạo UUID mới sau khi kiểm tra trạng thái. Chuỗi nhiều thao tác liên quan cần Discard và nhập lại theo thứ tự; không tự gửi lại riêng một bước. Discard yêu cầu có mạng và kết quả cũ đã rõ.
+
+Thông báo thiếu kho hiển thị kèm phụ tùng/số lượng và tồn lúc chọn nếu đã lưu. Backend hiện báo thiếu kho tại bước thủ kho duyệt; yêu cầu mobile vẫn là PENDING. Bộ test giao diện dùng phản hồi mẫu để kiểm tra thông báo kho, bộ API thật kiểm tra đúng bước duyệt này.
+
+Kiểm tra tự động (tạo fixture mới trước mỗi lượt API):
+
+```powershell
+# Tại gốc dự án
+node mobile/tool/prepare_sync_fixture.mjs
+cd mobile
+flutter analyze
+flutter test
+flutter test test/conflict_retry_live_test.dart --dart-define=MOBILE_LIVE_CONFLICT=true
+```
+
+Kết quả ngày 09/12: **181 unit/widget tests và 4 kịch bản API thật đạt**. Báo cáo `mobile/build/verification/conflict-retry-live-report.json`, log `dec09-*`. Lượt này chưa build APK demo mới hoặc chạy UI native/iOS; dùng source mới để trình diễn.
+
 ## Tuần 4–5: thử mất mạng, mở lại app và đồng bộ thật
 
 Phải dùng APK `app-debug.apk` mới build từ source ngày 29/11; APK cũ ngày 18/11 chỉ lưu hàng đợi. Để tạo bộ công việc riêng cho demo đồng bộ, chạy tại thư mục gốc:
@@ -153,7 +193,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 ```
 
 7. Vào **Trạng thái đồng bộ**: app tự gửi khi có mạng trở lại; có thể bấm **Đồng bộ ngay**. Thao tác thành công đổi sang **Đã đồng bộ**, dữ liệu công việc/vật tư được tải lại từ máy chủ.
-8. Muốn thử xung đột: khi app đang offline và đã ghi thao tác, dùng Swagger/web bằng tài khoản có quyền đổi trạng thái hoặc phân công công việc đó. Bật mạng lại → kiểm tra **Xung đột, cần kiểm tra** → **Lấy dữ liệu máy chủ** → xác nhận. Nội dung bị từ chối vẫn còn trong lịch sử để tham khảo.
+8. Muốn thử xung đột: khi app đang offline và đã ghi thao tác, dùng Swagger/web bằng tài khoản có quyền đổi trạng thái hoặc phân công công việc đó. Bật mạng lại → kiểm tra **Xung đột, cần kiểm tra** → **Hủy thao tác (Discard)** → xác nhận. Nội dung bị từ chối vẫn còn trong lịch sử để tham khảo. APK cũ dùng nhãn **Lấy dữ liệu máy chủ**; cách thử Retry mới ở mục Thứ Tư.
 
 Chỉ dùng được dữ liệu đã tải trước; đăng nhập lần đầu/token hết hạn cần mạng. Mất phản hồi sẽ thử lại cùng UUID, không tạo thao tác mới. Hàng đợi từ APK cũ thiếu phiên bản sẽ báo cần kiểm tra; lấy dữ liệu máy chủ rồi nhập lại nếu còn phù hợp. Vật tư vẫn cần thủ kho duyệt trước khi hoàn thành.
 
