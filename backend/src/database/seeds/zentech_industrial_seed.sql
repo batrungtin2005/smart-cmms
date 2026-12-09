@@ -8,26 +8,41 @@ BEGIN;
 
 -- Requires the current schema and enum/role normalization migration.
 
--- 1. TẠO VỊ TRÍ NHÀ XƯỞNG CỦA TẬP ĐOÀN ZENTECH (LOCATIONS)
+-- 1. TẠO VỊ TRÍ NHÀ XƯỞNG CỦA TẬP ĐOÀN ZENTECH (LOCATIONS - IDEMPOTENT THEO CẢ id VÀ code)
+WITH seed_locs(id, code, name, description, is_active) AS (
+    VALUES
+        ('a0000000-0000-0000-0000-000000000001'::uuid, 'LOC-FAC-01', 'Tổ hợp Nhà máy Cơ điện tử Zentech', 'Khu phức hợp sản xuất công nghiệp kỹ thuật cao', TRUE),
+        ('a0000000-0000-0000-0000-000000000002'::uuid, 'LOC-WS-A', 'Phân xưởng Gia công Cơ khí Chính xác CNC', 'Gia công phay, tiện, mài CNC chính xác micro', TRUE),
+        ('a0000000-0000-0000-0000-000000000003'::uuid, 'LOC-WS-B', 'Phân xưởng Dập Thủy lực & Kim loại tấm', 'Cắt laser fiber, chấn tôn CNC và dập vuốt thủy lực', TRUE),
+        ('a0000000-0000-0000-0000-000000000004'::uuid, 'LOC-WS-C', 'Phân xưởng Đúc Áp lực & Nhiệt luyện', 'Đúc nhôm áp lực cao và lò tôi ram chân không', TRUE),
+        ('a0000000-0000-0000-0000-000000000005'::uuid, 'LOC-LINE-01', 'Dây chuyền Robot Hàn & Lắp ráp Tự động', 'Cụm Robot 6 trục hàn MIG/MAG và ghép nối khung vỏ', TRUE),
+        ('a0000000-0000-0000-0000-000000000006'::uuid, 'LOC-LINE-02', 'Dây chuyền Đóng gói & Xếp Pallet Tự động', 'Hệ thống băng tải thông minh và robot palletizer', TRUE),
+        ('a0000000-0000-0000-0000-000000000007'::uuid, 'LOC-UTIL', 'Trạm Tiện ích Khí nén & Biến áp Trạm', 'Hệ thống máy nén khí trục vít, sấy khí và biến áp trạm', TRUE)
+),
+updated_locs AS (
+    UPDATE locations l
+    SET
+        name = s.name,
+        description = s.description,
+        is_active = s.is_active,
+        updated_at = NOW()
+    FROM seed_locs s
+    WHERE l.code = s.code OR l.id = s.id
+    RETURNING l.id, l.code
+)
 INSERT INTO locations (id, code, name, description, is_active)
-VALUES
-    ('a0000000-0000-0000-0000-000000000001', 'LOC-FAC-01', 'Tổ hợp Nhà máy Cơ điện tử Zentech', 'Khu phức hợp sản xuất công nghiệp kỹ thuật cao', TRUE),
-    ('a0000000-0000-0000-0000-000000000002', 'LOC-WS-A', 'Phân xưởng Gia công Cơ khí Chính xác CNC', 'Gia công phay, tiện, mài CNC chính xác micro', TRUE),
-    ('a0000000-0000-0000-0000-000000000003', 'LOC-WS-B', 'Phân xưởng Dập Thủy lực & Kim loại tấm', 'Cắt laser fiber, chấn tôn CNC và dập vuốt thủy lực', TRUE),
-    ('a0000000-0000-0000-0000-000000000004', 'LOC-WS-C', 'Phân xưởng Đúc Áp lực & Nhiệt luyện', 'Đúc nhôm áp lực cao và lò tôi ram chân không', TRUE),
-    ('a0000000-0000-0000-0000-000000000005', 'LOC-LINE-01', 'Dây chuyền Robot Hàn & Lắp ráp Tự động', 'Cụm Robot 6 trục hàn MIG/MAG và ghép nối khung vỏ', TRUE),
-    ('a0000000-0000-0000-0000-000000000006', 'LOC-LINE-02', 'Dây chuyền Đóng gói & Xếp Pallet Tự động', 'Hệ thống băng tải thông minh và robot palletizer', TRUE),
-    ('a0000000-0000-0000-0000-000000000007', 'LOC-UTIL', 'Trạm Tiện ích Khí nén & Biến áp Trạm', 'Hệ thống máy nén khí trục vít, sấy khí và biến áp trạm', TRUE)
-ON CONFLICT (code) DO UPDATE SET
-    name = EXCLUDED.name,
-    description = EXCLUDED.description,
-    is_active = EXCLUDED.is_active;
+SELECT s.id, s.code, s.name, s.description, s.is_active
+FROM seed_locs s
+WHERE NOT EXISTS (
+    SELECT 1 FROM locations l WHERE l.code = s.code OR l.id = s.id
+)
+ON CONFLICT DO NOTHING;
 
--- 2. TẠO 60 DANH MỤC PHỤ TÙNG / LINH KIỆN CÔNG NGHIỆP (50+ PARTS)
-INSERT INTO parts (id, part_code, name, category, unit, unit_price, current_stock, minimum_stock, maximum_stock, shelf_location, supplier_info, is_active)
+-- 2. TẠO 60 DANH MỤC PHỤ TÙNG / LINH KIỆN CÔNG NGHIỆP (50+ PARTS - IDEMPOTENT THEO CẢ id VÀ part_code)
+WITH seed_parts(id, part_code, name, category, unit, unit_price, current_stock, minimum_stock, maximum_stock, shelf_location, supplier_info, is_active) AS (
 VALUES
     -- Nhóm 1: Vòng bi - Bạc đạn công nghiệp (SKF, NSK, FAG, NTN, Timken, Koyo)
-    ('b0000000-0000-0000-0000-000000000001', 'PART-001', 'Vòng bi cầu đỡ SKF 6205-2RSH', 'Vòng bi', 'Cái', 125000.00, 85, 15, 200, 'Kệ A1-T1-01', 'SKF Authorized Distributor VN', TRUE),
+    ('b0000000-0000-0000-0000-000000000001'::uuid, 'PART-001', 'Vòng bi cầu đỡ SKF 6205-2RSH', 'Vòng bi', 'Cái', 125000.00, 85, 15, 200, 'Kệ A1-T1-01', 'SKF Authorized Distributor VN', TRUE),
     ('b0000000-0000-0000-0000-000000000002', 'PART-002', 'Vòng bi chặn trục SKF 6309-2Z/C3', 'Vòng bi', 'Cái', 480000.00, 42, 10, 100, 'Kệ A1-T1-02', 'SKF Authorized Distributor VN', TRUE),
     ('b0000000-0000-0000-0000-000000000003', 'PART-003', 'Vòng bi tang trống tự lựa FAG 22218-E1-XL', 'Vòng bi', 'Cái', 1850000.00, 18, 5, 50, 'Kệ A1-T2-01', 'Schaeffler FAG Vietnam', TRUE),
     ('b0000000-0000-0000-0000-000000000004', 'PART-004', 'Vòng bi tiếp xúc góc NSK 7210-B-XL-TVP', 'Vòng bi', 'Cái', 950000.00, 26, 8, 80, 'Kệ A1-T2-02', 'NSK Bearings Viet Nam', TRUE),
@@ -98,18 +113,33 @@ VALUES
     ('b0000000-0000-0000-0000-000000000057', 'PART-057', 'Dây hàn lõi thuốc chống xỉ Kobelco DW-100 phi 1.2mm (Cuộn 15kg)', 'Vật tư hàn', 'Cuộn', 1350000.00, 50, 15, 120, 'Kệ F2-T3-01', 'Kobe Steel Welding VN', TRUE),
     ('b0000000-0000-0000-0000-000000000058', 'PART-058', 'Kính bảo vệ quang học đầu cắt Laser Fiber Precitec 37x7mm', 'Phụ kiện Laser', 'Cái', 1150000.00, 40, 10, 90, 'Kệ F2-T3-02', 'Precitec Laser Systems', TRUE),
     ('b0000000-0000-0000-0000-000000000059', 'PART-059', 'Béc cắt đơn Laser Fiber Amada phi 2.0mm', 'Phụ kiện Laser', 'Cái', 480000.00, 55, 15, 120, 'Kệ F2-T4-01', 'Amada Laser Technology', TRUE),
-    ('b0000000-0000-0000-0000-000000000060', 'PART-060', 'Pin nuôi nguồn nhớ vị trí Servo Fanuc A98L-0031-0012 3V', 'Pin công nghiệp', 'Cái', 350000.00, 70, 20, 150, 'Kệ F2-T4-02', 'Fanuc Robotics Vietnam', TRUE)
-ON CONFLICT (part_code) DO UPDATE SET
-    name = EXCLUDED.name,
-    category = EXCLUDED.category,
-    unit = EXCLUDED.unit,
-    unit_price = EXCLUDED.unit_price,
-    current_stock = EXCLUDED.current_stock,
-    minimum_stock = EXCLUDED.minimum_stock,
-    maximum_stock = EXCLUDED.maximum_stock,
-    shelf_location = EXCLUDED.shelf_location,
-    supplier_info = EXCLUDED.supplier_info,
-    is_active = EXCLUDED.is_active;
+    ('b0000000-0000-0000-0000-000000000060'::uuid, 'PART-060', 'Pin nuôi nguồn nhớ vị trí Servo Fanuc A98L-0031-0012 3V', 'Pin công nghiệp', 'Cái', 350000.00, 70, 20, 150, 'Kệ F2-T4-02', 'Fanuc Robotics Vietnam', TRUE)
+),
+updated_parts AS (
+    UPDATE parts p
+    SET
+        name = s.name,
+        category = s.category,
+        unit = s.unit,
+        unit_price = s.unit_price,
+        current_stock = s.current_stock,
+        minimum_stock = s.minimum_stock,
+        maximum_stock = s.maximum_stock,
+        shelf_location = s.shelf_location,
+        supplier_info = s.supplier_info,
+        is_active = s.is_active,
+        updated_at = NOW()
+    FROM seed_parts s
+    WHERE p.part_code = s.part_code OR p.id = s.id
+    RETURNING p.id, p.part_code
+)
+INSERT INTO parts (id, part_code, name, category, unit, unit_price, current_stock, minimum_stock, maximum_stock, shelf_location, supplier_info, is_active)
+SELECT s.id, s.part_code, s.name, s.category, s.unit, s.unit_price, s.current_stock, s.minimum_stock, s.maximum_stock, s.shelf_location, s.supplier_info, s.is_active
+FROM seed_parts s
+WHERE NOT EXISTS (
+    SELECT 1 FROM parts p WHERE p.part_code = s.part_code OR p.id = s.id
+)
+ON CONFLICT DO NOTHING;
 
 -- 3. TẠO 300 THIẾT BỊ CÔNG NGHIỆP THỰC TẾ CHO TẬP ĐOÀN ZENTECH (AST-001 ĐẾN AST-300)
 DO $$
@@ -274,8 +304,8 @@ SELECT
     NOW() - INTERVAL '15 days' + INTERVAL '3 hours',
     0.00,
     3.00,
-    a.operating_hours - 200,
-    a.operating_hours - 200,
+    GREATEST(0, a.operating_hours - 200),
+    GREATEST(0, a.operating_hours - 200),
     FALSE,
     'Bảo trì phòng ngừa theo kế hoạch',
     'Thay mỡ bôi trơn trục chính, vệ sinh lọc gió tủ điện điều khiển',
@@ -290,6 +320,13 @@ SELECT
     NOW() - INTERVAL '15 days'
 FROM assets a
 WHERE a.asset_code IN ('AST-001', 'AST-002', 'AST-005', 'AST-010')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM asset_maintenance_history h
+      WHERE h.asset_id = a.id
+        AND h.title = 'Bảo dưỡng định kỳ 2000 giờ máy - Phân xưởng Zentech'
+  )
+ORDER BY a.asset_code ASC
 LIMIT 4;
 
 COMMIT;

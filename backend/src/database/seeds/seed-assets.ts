@@ -87,10 +87,13 @@ export async function seedAssets(client: Client, count = 300): Promise<number> {
         location_id = EXCLUDED.location_id,
         criticality = EXCLUDED.criticality,
         operating_hours = EXCLUDED.operating_hours,
+        qr_code_url = EXCLUDED.qr_code_url,
         specifications = EXCLUDED.specifications,
         cached_mttr_hours = EXCLUDED.cached_mttr_hours,
         cached_mtbf_hours = EXCLUDED.cached_mtbf_hours,
-        metrics_last_updated_at = NOW();
+        metrics_last_updated_at = NOW(),
+        is_active = TRUE,
+        updated_at = NOW();
     `, [
       code, name, cat, man, mod, sn,
       locId, stat, crit, installDate, warrantyDate,

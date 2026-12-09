@@ -15,7 +15,6 @@ import {
   ApiOperation,
   ApiResponse,
   ApiParam,
-  ApiQuery,
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { PartTransactionsService } from './part-transactions.service';
@@ -30,6 +29,8 @@ import { Roles } from '../../../common/decorators/roles.decorator';
 
 @ApiTags('Part Transactions & Stock Movements')
 @ApiBearerAuth('JWT-auth')
+@ApiResponse({ status: 401, description: 'Chưa xác thực hoặc JWT token không hợp lệ.' })
+@ApiResponse({ status: 403, description: 'Không đủ quyền thực hiện giao dịch kho.' })
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('part-transactions')
 export class PartTransactionsController {
@@ -49,6 +50,10 @@ export class PartTransactionsController {
   @ApiResponse({
     status: 201,
     description: 'Ghi nhận nhập kho thành công.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Dữ liệu nhập kho không hợp lệ (số lượng <= 0 hoặc thiếu mã phụ tùng).',
   })
   @ApiResponse({
     status: 404,
@@ -73,7 +78,7 @@ export class PartTransactionsController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Số lượng tồn kho không đủ để xuất (chống tồn kho âm).',
+    description: 'Dữ liệu không hợp lệ hoặc số lượng tồn kho không đủ để xuất (chống tồn kho âm).',
   })
   @ApiResponse({
     status: 404,
@@ -92,6 +97,18 @@ export class PartTransactionsController {
     description:
       'Tương tự như /export, hỗ trợ gắn trực tiếp mã Lệnh sản xuất (productionOrderCode) hoặc workOrderId.',
   })
+  @ApiResponse({
+    status: 200,
+    description: 'Xuất kho cho Work Order / Lệnh sản xuất thành công.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Dữ liệu không hợp lệ hoặc số lượng tồn kho không đủ để xuất (chống tồn kho âm).',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy phụ tùng hoặc Work Order tương ứng.',
+  })
   exportStockForWorkOrder(@Body() dto: ExportPartStockDto) {
     return this.transactionsService.exportStockForProduction(dto);
   }
@@ -106,6 +123,10 @@ export class PartTransactionsController {
   @ApiResponse({
     status: 200,
     description: 'Lấy lịch sử giao dịch thành công kèm metadata phân trang.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Tham số truy vấn phân trang hoặc bộ lọc không hợp lệ.',
   })
   findAll(@Query() query: QueryPartTransactionDto) {
     return this.transactionsService.findAll(query);
@@ -126,6 +147,14 @@ export class PartTransactionsController {
     status: 200,
     description: 'Thống kê danh sách phụ tùng đã xuất cho Work Order.',
   })
+  @ApiResponse({
+    status: 400,
+    description: 'workOrderId không đúng định dạng UUID.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy Work Order hoặc chưa có giao dịch xuất kho.',
+  })
   findByWorkOrder(@Param('workOrderId', ParseUUIDPipe) workOrderId: string) {
     return this.transactionsService.findByWorkOrder(workOrderId);
   }
@@ -135,6 +164,7 @@ export class PartTransactionsController {
   @ApiOperation({ summary: 'Xem chi tiết một giao dịch kho' })
   @ApiParam({ name: 'id', description: 'UUID của bản ghi giao dịch' })
   @ApiResponse({ status: 200, description: 'Chi tiết giao dịch kho.' })
+  @ApiResponse({ status: 400, description: 'ID giao dịch không đúng định dạng UUID.' })
   @ApiResponse({ status: 404, description: 'Không tìm thấy giao dịch.' })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.transactionsService.findOne(id);
