@@ -88,6 +88,23 @@ class OfflineWorkOrderRepository
   }
 
   @override
+  Future<void> retryOperation(String user, String operationUuid) async {
+    await _serial(() async {
+      await checkAccess?.call(user);
+      if (!syncAvailable) {
+        throw const WorkOrderValidation('Chưa cấu hình API đồng bộ.');
+      }
+      await connection.recheck();
+      if (offline) {
+        throw const WorkOrderValidation(
+            'Cần kết nối máy chủ để thử lại. Dữ liệu vẫn được giữ trên máy.');
+      }
+      await _sync.retry(user, operationUuid);
+    });
+    await synchronize(user);
+  }
+
+  @override
   Future<void> useServerVersion(String user, String workId) =>
       _serial(() async {
         if (!syncAvailable || offline) {
@@ -552,6 +569,8 @@ class OfflineWorkOrderRepository
                   .map((p) => {
                         'code': p.part.code,
                         'name': p.part.name,
+                        'unit': p.part.unit,
+                        'stockAtSelection': p.part.stock,
                         'quantity': p.quantity
                       })
                   .toList(),

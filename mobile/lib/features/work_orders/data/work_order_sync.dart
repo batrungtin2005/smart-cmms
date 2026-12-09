@@ -6,6 +6,9 @@ import '../domain/work_order.dart';
 import '../domain/work_order_repository.dart';
 import 'api_sync_gateway.dart';
 import 'work_order_codec.dart';
+import 'work_order_retry.dart';
+import '../domain/sync_conflict.dart';
+import 'package:uuid/uuid.dart';
 
 /// One operation per batch avoids rejecting descendants of a temporary failure.
 /// Independent Work Orders continue even if one chain needs user review.
@@ -200,5 +203,76 @@ class WorkOrderSync {
           'Còn thao tác chưa rõ kết quả. Đồng bộ lại cùng UUID trước khi lấy phiên bản máy chủ.');
     }
     await refresh(user, id, resolve: true);
+  }
+
+  Future<void> retry(String user, String uuid) async {
+    await checkAccess?.call(user);
+    final all = await store.operations(user);
+    final op = all.where((o) => o.uuid == uuid).firstOrNull;
+    if (op == null) {
+      throw const WorkOrderValidation(
+          'Không tìm thấy thao tác của tài khoản này.');
+    }
+    if (op.resolved || op.status == 'SYNCED') return;
+    final blocked = SyncConflict.retryBlocked(op, all);
+    if (blocked != null) throw WorkOrderValidation(blocked);
+    // Unknown result: run() will retry the immutable original envelope.
+    if (SyncConflict.unknown(op)) return;
+    final draft = await store.read(user, 'draft', op.targetId);
+    if (draft?.data['reviewRequired'] == true) {
+      throw const WorkOrderValidation(
+          'Bản nháp còn yêu cầu đã gửi chưa rõ kết quả. Kiểm tra vật tư trên máy chủ trước khi thử lại.');
+    }
+    late final WorkOrder current;
+    late final ResultPage<MaterialRequest> materials, pending;
+    try {
+      current = await remote.detail(op.targetId, user);
+      materials = await remote.materials(op.targetId, user);
+      pending = await remote.materials(op.targetId, user,
+          status: MaterialStatus.pending);
+    } on ApiException catch (e) {
+      if ([403, 404].contains(e.statusCode)) {
+        throw const WorkOrderValidation(
+            'Phiếu không còn được giao cho bạn hoặc không còn truy cập được. Hãy hủy thay đổi trên máy để cập nhật.');
+      }
+      rethrow;
+    }
+    final now = DateTime.now().toUtc();
+    final plan = await prepareWorkOrderRetry(
+        source: op,
+        all: all,
+        current: current,
+        user: user,
+        now: now,
+        pendingMaterials: pending.total,
+        remote: remote);
+    final replacement = LocalOperation(
+        uuid: const Uuid().v4(),
+        type: op.type,
+        targetId: op.targetId,
+        createdAt: now,
+        payload: {
+          ...plan.payload,
+          'retryOf': op.uuid,
+          'workOrderCode': current.code,
+          'baseStatus': current.status.name,
+          'baseSequence': current.syncSequence,
+          'baseFetchedAt': now.toIso8601String(),
+        });
+    await checkAccess?.call(user);
+    await store.reconcile(user, current.id, encodeOrder(current),
+        _page(materials), _page(pending),
+        resolve: true,
+        replacement: replacement,
+        projection: encodeOrder(plan.projection),
+        material: plan.material == null
+            ? null
+            : {
+                ...encodeMaterial(plan.material!),
+                'pendingSync': true,
+                if (op.type == 'CANCEL_MATERIAL_REQUEST')
+                  '_serverRequest': true,
+              });
+    changed();
   }
 }
