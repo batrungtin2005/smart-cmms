@@ -1,0 +1,34 @@
+Smart CMMS conflict test - http://localhost:3100/api/v1 - run 8783112
+
+CF-01  2 KTV offline cùng xin phụ tùng cuối cùng
+  PASS  Cả 4 thao tác offline được đồng bộ (SYNCED)  (SYNCED,SYNCED,SYNCED,SYNCED)
+  PASS  Gửi yêu cầu chưa trừ kho (tồn vẫn = 1)
+  PASS  Chỉ đúng 1 lần duyệt xuất kho thành công  (200,409)
+  PASS  Lần còn lại bị từ chối với thông báo rõ ràng  (409 "Part is inactive or stock is insufficient")
+  PASS  Tồn kho cuối = 0, không âm  (tồn = 0)
+  PASS  Yêu cầu thua vẫn PENDING để thủ kho xử lý sau  (PENDING)
+
+CF-02  Cùng 1 yêu cầu bị duyệt 2 lần cùng lúc
+  PASS  1 lần duyệt thành công, 1 lần nhận 409  (409,200)
+  PASS  Chỉ trừ kho 1 lần (5 + 0 - 1 = 4)  (tồn = 4)
+
+CF-03  Gửi lại cùng lô đồng bộ (mất phản hồi, app gửi lại)
+  PASS  Server trả lại kết quả cũ (replayed), không thực hiện lại  (SYNCED/true,SYNCED/true)
+  PASS  Không sinh yêu cầu vật tư mới (cùng requestId)
+  PASS  Phiếu A chỉ có đúng 1 yêu cầu vật tư  (total = 1)
+  PASS  Tồn kho không đổi sau khi gửi lại  (tồn = 4)
+
+CF-04  Dùng lại operationUuid nhưng đổi nội dung
+  PASS  Bị từ chối CONFLICT / IDEMPOTENCY_KEY_REUSED  (CONFLICT/IDEMPOTENCY_KEY_REUSED)
+  PASS  KTV khác gửi trùng UUID của người khác cũng bị CONFLICT  (CONFLICT/IDEMPOTENCY_KEY_REUSED)
+
+CF-05  Phiếu bị giao lại khi KTV cũ đang offline
+  PASS  KTV mới (được giao) bắt đầu thành công  (SYNCED)
+  PASS  KTV cũ bị CONFLICT: phiếu đã giao cho người khác  (HTTP_403 Work Order is unavailable or reassigned)
+  PASS  Phiếu IN_PROGRESS, người nhận là KTV mới  (IN_PROGRESS)
+
+CF-06  2 thao tác offline cùng dựa trên phiên bản phiếu cũ
+  PASS  Chỉ 1 thao tác được ghi, thao tác còn lại CONFLICT  (SYNCED/,CONFLICT/HTTP_409)
+  PASS  Lịch sử phiếu chỉ có 1 lần chuyển sang IN_PROGRESS  (1 lần)
+
+Kết quả: 19/19 kiểm tra đạt
