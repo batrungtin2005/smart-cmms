@@ -92,9 +92,26 @@ class LocalStore {
   /// Replace optimistic data only after fresh server reads succeed.
   Future<void> reconcile(String user, String id, Map<String, Object?>? order,
       Map<String, Object?>? materials, Map<String, Object?>? pending,
-      {bool resolve = false}) async {
+      {bool resolve = false,
+      LocalOperation? replacement,
+      Map<String, Object?>? projection,
+      Map<String, Object?>? material}) async {
     await (await database).transaction((txn) async {
       final account = _account(user);
+      if (replacement != null) {
+        final active = await txn.query('operations',
+            where: 'account=? AND target_id=? AND resolved=0 AND status<>?',
+            whereArgs: [account, id, 'SYNCED']);
+        if (!resolve ||
+            projection == null ||
+            order == null ||
+            active.length != 1 ||
+            active.single['status'] != 'CONFLICT' ||
+            active.single['uuid'] != replacement.payload['retryOf'] ||
+            replacement.targetId != id) {
+          throw StateError('Queue changed while preparing conflict retry.');
+        }
+      }
       final rows =
           await txn.query('cache', where: 'account=?', whereArgs: [account]);
       for (final row in rows) {
@@ -142,6 +159,14 @@ class LocalStore {
         await txn.update('operations', {'resolved': 1},
             where: 'account=? AND target_id=? AND status<>?',
             whereArgs: [account, id, 'SYNCED']);
+      }
+      if (replacement != null) {
+        await _insertOperation(txn, user, replacement);
+        await _put(txn, user, 'projection', id, projection!);
+        if (material != null) {
+          await _put(
+              txn, user, 'local_material', material['id'] as String, material);
+        }
       }
     });
   }
@@ -207,15 +232,7 @@ class LocalStore {
       Map<String, Object?>? updatedDraft,
       bool deleteDraft = false}) async {
     await (await database).transaction((txn) async {
-      await txn.insert('operations', {
-        'account': _account(user),
-        'uuid': operation.uuid,
-        'type': operation.type,
-        'target_id': operation.targetId,
-        'payload': jsonEncode(operation.payload),
-        'created_at': operation.createdAt.toUtc().toIso8601String(),
-        'status': 'PENDING',
-      });
+      await _insertOperation(txn, user, operation);
       await _put(txn, user, 'projection', operation.targetId, projection);
       if (material != null) {
         await _put(
@@ -230,6 +247,18 @@ class LocalStore {
       }
     });
   }
+
+  Future<void> _insertOperation(
+          DatabaseExecutor txn, String user, LocalOperation operation) =>
+      txn.insert('operations', {
+        'account': _account(user),
+        'uuid': operation.uuid,
+        'type': operation.type,
+        'target_id': operation.targetId,
+        'payload': jsonEncode(operation.payload),
+        'created_at': operation.createdAt.toUtc().toIso8601String(),
+        'status': 'PENDING',
+      }).then((_) {});
 
   Future<List<Map<String, dynamic>>> localMaterials(
       String user, String workId) async {
