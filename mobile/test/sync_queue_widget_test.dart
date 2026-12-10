@@ -1,91 +1,14 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_cmms_mobile/core/local/local_operation.dart';
 import 'package:smart_cmms_mobile/core/network/api_client.dart';
 import 'package:smart_cmms_mobile/features/auth/presentation/auth_controller.dart';
 import 'package:smart_cmms_mobile/features/home/presentation/technician_home_page.dart';
-import 'package:smart_cmms_mobile/features/work_orders/domain/local_work_orders.dart';
-import 'package:smart_cmms_mobile/features/work_orders/domain/sync_work_orders.dart';
-import 'package:smart_cmms_mobile/features/work_orders/domain/work_order.dart';
 import 'package:smart_cmms_mobile/features/work_orders/presentation/sync_queue_page.dart';
 import 'support/auth_fixtures.dart';
 import 'support/asset_fixtures.dart';
 import 'support/work_order_fixtures.dart';
-
-class SyncWidgetRepository extends FakeWorkOrderRepository
-    implements LocalWorkOrders, SyncWorkOrders {
-  final events = StreamController<void>.broadcast(),
-      connections = StreamController<void>.broadcast();
-  List<LocalOperation> items = [];
-  int calls = 0, resolutions = 0;
-  int retries = 0;
-  String? retriedUuid;
-  Future<void>? retryPending;
-  Object? error;
-  @override
-  bool offline = false;
-  @override
-  bool syncing = false;
-  @override
-  bool get syncAvailable => true;
-  @override
-  Stream<void> get syncChanges => events.stream;
-  @override
-  Stream<void> get connectionChanges => connections.stream;
-  @override
-  Future<void> recheckConnection() async {}
-  @override
-  Future<void> synchronize(String user, {bool manual = true}) async {
-    calls++;
-    if (error != null) throw error!;
-    items = items
-        .map((o) => LocalOperation(
-            uuid: o.uuid,
-            type: o.type,
-            targetId: o.targetId,
-            payload: o.payload,
-            createdAt: o.createdAt,
-            status: 'SYNCED',
-            retryable: false))
-        .toList();
-    events.add(null);
-  }
-
-  @override
-  Future<void> retryOperation(String user, String operationUuid) async {
-    retries++;
-    retriedUuid = operationUuid;
-    if (error != null) throw error!;
-    await retryPending;
-  }
-
-  @override
-  Future<void> useServerVersion(String user, String id) async {
-    resolutions++;
-    items = items
-        .map((o) => LocalOperation(
-            uuid: o.uuid,
-            type: o.type,
-            targetId: o.targetId,
-            payload: o.payload,
-            createdAt: o.createdAt,
-            status: o.status,
-            retryable: false,
-            resolved: true))
-        .toList();
-    events.add(null);
-  }
-
-  @override
-  Future<List<LocalOperation>> queuedOperations(String user) async => items;
-  @override
-  Future<SavedWorkDraft?> loadDraft(String user, String id) async => null;
-  @override
-  Future<void> saveDraft(String user, String id, SavedWorkDraft draft) async {}
-  @override
-  Future<void> deleteDraft(String user, String id) async {}
-}
+import 'support/sync_widget_fixtures.dart';
 
 void main() {
   late SyncWidgetRepository repo;
