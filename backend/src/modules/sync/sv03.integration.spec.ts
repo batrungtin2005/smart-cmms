@@ -775,11 +775,23 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         .query({ assetId: wo.assetId })
         .expect(200)
     ).body.data;
+    expect(r.totalAssets).toBe(1);
+    expect(r.totalWorkOrders).toBe(1001);
     expect(r.workOrderStatus.find((x) => x.status === "OPEN").count).toBe(1000);
     expect(r.workOrderStatus.find((x) => x.status === "ASSIGNED").count).toBe(
       1,
     );
+    expect(r.workOrderType.find((x) => x.type === "PREVENTIVE").count).toBe(1001);
     expect(r.topConsumedParts).toEqual([]);
+    const inactiveDash = (
+      await api()
+        .get("/api/v1/reports/dashboard")
+        .set("Authorization", auth("manager"))
+        .query({ assetId: ids.inactiveAsset })
+        .expect(200)
+    ).body.data;
+    expect(inactiveDash.totalAssets).toBe(0);
+    expect(inactiveDash.assetStatus).toEqual([]);
     console.log(`Dashboard 1001 Work Orders: ${Date.now() - started}ms`);
     const beginKpi = Date.now();
     const report = (
@@ -790,7 +802,19 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         .expect(200)
     ).body.data;
     expect(report.meta.total).toBeGreaterThanOrEqual(300);
+    expect(report.meta.totalPages).toBe(Math.ceil(report.meta.total / 100));
+    expect(report.meta.hasNextPage).toBe(true);
+    expect(report.meta.hasPrevPage).toBe(false);
     expect(report.items).toHaveLength(100);
+    const searched = (
+      await api()
+        .get("/api/v1/reports/kpi/mttr-mtbf")
+        .set("Authorization", auth("manager"))
+        .query({ search: "WO-TEST-INACTIVE" })
+        .expect(200)
+    ).body.data;
+    expect(searched.meta.total).toBe(0);
+    expect(searched.items).toEqual([]);
     console.log(`KPI ${report.meta.total} assets: ${Date.now() - beginKpi}ms`);
   });
 });
