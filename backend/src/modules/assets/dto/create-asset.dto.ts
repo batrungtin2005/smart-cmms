@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsDate,
   IsEnum,
   IsIn,
   IsInt,
@@ -19,10 +20,34 @@ import { AssetCriticality, AssetStatus } from '../entities/asset.entity';
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
 const trimToUndefined = ({ value }: { value: unknown }) => {
   if (typeof value !== 'string') return value;
   const trimmed = value.trim();
   return trimmed === '' ? undefined : trimmed;
+};
+
+const toOptionalNumber = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return undefined;
+    return Number(trimmed);
+  }
+  return typeof value === 'number' ? value : Number(value);
+};
+
+const toOptionalDate = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value instanceof Date) return value;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return undefined;
+    return new Date(trimmed);
+  }
+  return value;
 };
 
 const trimAndIgnoreAll = ({ value }: { value: unknown }) => {
@@ -66,6 +91,7 @@ export class CreateAssetDto {
     example: 'AST-001',
     description: 'Mã định danh duy nhất của thiết bị (VD: AST-001, AST-300)',
   })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'Mã tài sản không được để trống' })
   @IsString()
   @MaxLength(50)
@@ -75,6 +101,7 @@ export class CreateAssetDto {
     example: 'Máy Ép Thủy Lực 500T',
     description: 'Tên gọi chi tiết của thiết bị',
   })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'Tên tài sản không được để trống' })
   @IsString()
   @MaxLength(200)
@@ -84,6 +111,7 @@ export class CreateAssetDto {
     example: 'Thủy lực',
     description: 'Danh mục thiết bị (Cơ khí, Thủy lực, Điện tự động, Khí nén)',
   })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'Danh mục thiết bị không được để trống' })
   @IsString()
   @MaxLength(100)
@@ -91,18 +119,21 @@ export class CreateAssetDto {
 
   @ApiPropertyOptional({ example: 'Komatsu', description: 'Hãng sản xuất' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   manufacturer?: string;
 
   @ApiPropertyOptional({ example: 'PH-500-2024', description: 'Model máy' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   model?: string;
 
   @ApiPropertyOptional({ example: 'SN-KOMATSU-998822', description: 'Số seri máy' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   serialNumber?: string;
@@ -122,6 +153,7 @@ export class CreateAssetDto {
     description: 'Tình trạng hiện tại của máy',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsEnum(AssetStatus)
   status?: AssetStatus;
 
@@ -131,15 +163,20 @@ export class CreateAssetDto {
     description: 'Mức độ quan trọng đối với dây chuyền sản xuất',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsEnum(AssetCriticality)
   criticality?: AssetCriticality;
 
   @ApiPropertyOptional({ example: '2024-01-15', description: 'Ngày lắp đặt' })
   @IsOptional()
+  @Transform(toOptionalDate)
+  @IsDate({ message: 'installDate phải là ngày hợp lệ (ISO YYYY-MM-DD)' })
   installDate?: Date;
 
   @ApiPropertyOptional({ example: '2026-01-15', description: 'Ngày hết hạn bảo hành' })
   @IsOptional()
+  @Transform(toOptionalDate)
+  @IsDate({ message: 'warrantyExpiryDate phải là ngày hợp lệ (ISO YYYY-MM-DD)' })
   warrantyExpiryDate?: Date;
 
   @ApiPropertyOptional({
@@ -147,7 +184,7 @@ export class CreateAssetDto {
     description: 'Số giờ máy đã hoạt động tích lũy (Operating Hours)',
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
   @Min(0)
   operatingHours?: number;
@@ -164,37 +201,44 @@ export class CreateAssetDto {
     description: 'Hình ảnh thiết bị',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(500)
   imageUrl?: string;
 }
 
 export class UpdateAssetDto {
   @ApiPropertyOptional({ example: 'Máy Ép Thủy Lực 500T (Nâng cấp)' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(200)
   name?: string;
 
   @ApiPropertyOptional({ example: 'Thủy lực' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   category?: string;
 
   @ApiPropertyOptional({ example: 'Komatsu' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   manufacturer?: string;
 
   @ApiPropertyOptional({ example: 'PH-500-REV2' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   model?: string;
 
   @ApiPropertyOptional({ example: 'SN-KOMATSU-998822' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   serialNumber?: string;
@@ -207,17 +251,31 @@ export class UpdateAssetDto {
 
   @ApiPropertyOptional({ enum: AssetStatus })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsEnum(AssetStatus)
   status?: AssetStatus;
 
   @ApiPropertyOptional({ enum: AssetCriticality })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsEnum(AssetCriticality)
   criticality?: AssetCriticality;
 
+  @ApiPropertyOptional({ example: '2024-01-15', description: 'Ngày lắp đặt' })
+  @IsOptional()
+  @Transform(toOptionalDate)
+  @IsDate({ message: 'installDate phải là ngày hợp lệ (ISO YYYY-MM-DD)' })
+  installDate?: Date;
+
+  @ApiPropertyOptional({ example: '2026-01-15', description: 'Ngày hết hạn bảo hành' })
+  @IsOptional()
+  @Transform(toOptionalDate)
+  @IsDate({ message: 'warrantyExpiryDate phải là ngày hợp lệ (ISO YYYY-MM-DD)' })
+  warrantyExpiryDate?: Date;
+
   @ApiPropertyOptional({ example: 1500.0 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
   @Min(0)
   operatingHours?: number;
@@ -228,7 +286,9 @@ export class UpdateAssetDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(500)
   imageUrl?: string;
 }
 

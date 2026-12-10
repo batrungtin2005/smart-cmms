@@ -159,6 +159,67 @@ describe('AssetsService (Unit Tests)', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
+
+    it('chuẩn hóa input form Web trên CreateAssetDto: trim chuỗi, bỏ chuỗi rỗng cho ngày/số/enum và chặn khoảng trắng rỗng', async () => {
+      const result = await validationPipe.transform(
+        {
+          assetCode: '  AST-888  ',
+          name: '  Máy Cắt Laser  ',
+          category: '  Gia công CNC  ',
+          locationId: 'a0000000-0000-0000-0000-000000000002',
+          manufacturer: '   ',
+          installDate: '',
+          warrantyExpiryDate: '2028-12-31',
+          operatingHours: '',
+          status: '',
+        },
+        { type: 'body', metatype: CreateAssetDto },
+      );
+
+      expect(result.assetCode).toBe('AST-888');
+      expect(result.name).toBe('Máy Cắt Laser');
+      expect(result.category).toBe('Gia công CNC');
+      expect(result.locationId).toBe('a0000000-0000-0000-0000-000000000002');
+      expect(result.manufacturer).toBeUndefined();
+      expect(result.installDate).toBeUndefined();
+      expect(result.warrantyExpiryDate).toBeInstanceOf(Date);
+      expect(result.operatingHours).toBeUndefined();
+      expect(result.status).toBeUndefined();
+
+      await expect(
+        validationPipe.transform(
+          { assetCode: '   ', name: 'Máy Test', category: 'CNC' },
+          { type: 'body', metatype: CreateAssetDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        validationPipe.transform(
+          {
+            assetCode: 'AST-889',
+            name: 'Máy Test',
+            category: 'CNC',
+            installDate: 'ngay-khong-hop-le',
+          },
+          { type: 'body', metatype: CreateAssetDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('chấp nhận installDate và bỏ qua operatingHours chuỗi rỗng trên UpdateAssetDto', async () => {
+      const result = await validationPipe.transform(
+        {
+          name: '  Máy CNC Nâng Cấp  ',
+          installDate: '2026-06-01',
+          operatingHours: '',
+        },
+        { type: 'body', metatype: UpdateAssetDto },
+      );
+
+      expect(result.name).toBe('Máy CNC Nâng Cấp');
+      expect(result.installDate).toBeInstanceOf(Date);
+      expect(result.operatingHours).toBeUndefined();
+    });
   });
 
   describe('create()', () => {
