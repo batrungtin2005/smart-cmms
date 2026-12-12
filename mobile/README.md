@@ -4,6 +4,46 @@
 
 Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–6](docs/SV05_TIEN_DO.md).
 
+## Tuần 6 — Thứ Bảy 12/12: APK và địa chỉ backend
+
+Nhánh `docs/sv05-apk-demo` tạo từ develop `bbba308`, gồm lịch sử bảo trì, Retry/Discard và widget test đã được lead gộp. App Android có tên **Smart CMMS**, phiên bản **1.0.0+2**. Xem [báo cáo APK và checklist điện thoại thật](docs/SV05_APK_DEMO_2026-12-12.md).
+
+Đã đạt analyzer, **231 unit/widget test** và **7 nhóm kiểm tra APK trên giả lập Android 11 bằng API thật**: QR/lịch sử offline, vật tư giữ UUID sau mở lại app, CONFLICT, Retry/Discard, giữ hàng đợi cũ và chưa trừ kho khi vật tư PENDING. **Điện thoại Android thật chưa được kiểm thử**; không tính kết quả giả lập là hoàn tất phần nghiệm thu thiết bị thật của lead.
+
+`API_BASE_URL` được gắn **lúc chạy/build**, không đọc `.env` trên điện thoại. Địa chỉ phải trỏ tới backend và có đuôi `/api/v1`:
+
+| Nơi chạy app | Giá trị ví dụ |
+| --- | --- |
+| Giả lập Android trên máy backend | `http://10.0.2.2:3000/api/v1` |
+| Điện thoại Android cùng Wi-Fi | `http://192.168.1.37:3000/api/v1` — thay bằng IPv4 LAN của máy chạy backend |
+| Backend triển khai HTTPS | `https://<backend-host>/api/v1` |
+
+Không dùng `localhost` của điện thoại để gọi backend trên PC. Máy hiện tại có IP `192.168.1.37`; nếu đổi mạng/IP phải build lại. Backend cần chạy ở cổng 3000, cho phép kết nối LAN và được Windows Firewall cho phép trên mạng đang dùng. Đăng nhập lần đầu và tải dữ liệu trước khi tắt mạng.
+
+Build trên PowerShell, từ `mobile/` (đã cài Flutter và Android SDK):
+
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+# Một APK debug cho điện thoại; sửa IP theo máy backend của bạn.
+flutter build apk --debug --dart-define=API_BASE_URL=http://192.168.1.37:3000/api/v1
+# Cài lên đúng thiết bị lấy từ adb devices -l, giữ dữ liệu app đang có.
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb devices -l
+& $adb -s <device-id> install -r build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Để đóng gói **cả hai bản** và lưu SHA-256 tự động:
+
+```powershell
+./tool/build_demo_apks.ps1 -PhoneApiBaseUrl http://192.168.1.37:3000/api/v1
+```
+
+Kết quả trong `build/demo/`: `smart-cmms-1.0.0-2-emulator-debug.apk` (x64), `smart-cmms-1.0.0-2-android-lan-debug.apk` (ARM/ARM64/x64), `manifest.json` (URL, phiên bản, commit nguồn, kích thước, SHA-256). Đường dẫn chuẩn `build/app/outputs/flutter-apk/app-debug.apk` được khôi phục về **bản giả lập** sau khi helper hoàn tất; cài điện thoại bằng file **android-lan**. Chạy lại helper sẽ thay hai file cùng phiên bản, nên lưu riêng bản đã bàn giao nếu cần đối chiếu hash.
+
+Đây là APK debug phục vụ nghiệm thu, dùng HTTP LAN được phép trong cấu hình debug hiện có. Không nhúng tài khoản/mật khẩu/token vào APK; nhập tài khoản TECHNICIAN do nhóm cấp. File APK, báo cáo máy đọc được và `.env` không đưa vào Git. Bản iOS cần macOS/Xcode và chưa được build/kiểm thử; kiểm tra giả lập Android không thay cho nghiệm thu điện thoại thật.
+
 ## Tuần 6 — Thứ Năm 10/12: widget test lịch sử và CONFLICT
 
 Nhánh `test/sv05-conflict-widget-tests`, tạo từ develop `1510f33` đã gộp phần Thứ Tư. Bổ sung **50 widget test**: 17 cho lịch sử bảo trì, 33 cho CONFLICT/Retry/Discard; cùng 8 smoke test có sẵn thành **58 test giao diện** liên quan.

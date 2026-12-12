@@ -1,6 +1,20 @@
 # SV05 — Tiến độ mobile tuần 1–6
 
-**Cập nhật:** 10/12/2026. **Nhánh hiện tại:** `test/sv05-conflict-widget-tests`.
+**Cập nhật cho nhiệm vụ:** Thứ Bảy 12/12/2026. **Nhánh hiện tại:** `docs/sv05-apk-demo`.
+
+## Tuần 6 — Thứ Bảy 12/12/2026
+
+- Nhánh mới từ develop `bbba308`, đã gộp widget test Thứ Năm và báo cáo QA Thứ Sáu. Chỉ thay mobile, không sửa backend/API của SV03.
+- App Android **Smart CMMS 1.0.0+2**. Đã build APK debug riêng cho giả lập (Flutter engine x64, API `10.0.2.2`) và điện thoại LAN (ARM/ARM64/x64, API `192.168.1.37` hiện tại). Cả hai qua kiểm tra chữ ký; commit nguồn và SHA-256 trong [báo cáo APK](SV05_APK_DEMO_2026-12-12.md).
+- Bổ sung helper build hai bản, manifest URL/phiên bản/hash, lệnh build/cài và giải thích `API_BASE_URL` trong README. Không truyền credential vào APK, không đưa `.env`/APK/database lên Git.
+- Analyzer không có vấn đề; **231 unit/widget test đạt**, 4 bộ live opt-in được bỏ qua. Backend build đạt. Kịch bản APK trên giả lập dùng API thật về QR offline/vật tư/Retry/Discard được chạy và ghi báo cáo riêng, không tính widget test là kiểm thử thiết bị.
+- **7/7 nhóm native Android 11/API 30 đạt**, tiếp tục cùng APK/UUID sau khi chỉnh công cụ chọn nút/form và chờ lưu SQLite. Yêu cầu offline 6 phụ tùng giữ UUID sau khi đóng/mở app; đổi sequence 3 → 5 tạo CONFLICT thật; Retry bằng UUID mới SYNCED và một yêu cầu PENDING; Discard giữ receipt cũ và trạng thái máy chủ. Tồn kho 10, giữ đủ 7 UUID cũ, tổng 10 bản ghi. Báo cáo `build/verification/week6-android-report.json` (`passed`, `resumed: true`), ảnh `week6-*.png`.
+- **Điện thoại Android thật chưa kiểm thử** do không có thiết bị kết nối; checklist và cách build/cài LAN đã sẵn sàng. iOS chưa có Mac/Xcode để build/kiểm thử. Phần nghiệm thu thiết bị thật của nhiệm vụ Thứ Bảy vẫn chờ xác nhận.
+
+## Tuần 6 — Thứ Sáu 11/12/2026
+
+- Nhánh `test/sv05-friday-qa`, báo cáo [SV05_QA_2026-12-11.md](SV05_QA_2026-12-11.md). Không có Issue mobile được giao trên GitHub hoặc qua kênh ngoài theo xác nhận của SV05.
+- Đợt QA dùng develop trước khi PR widget Thứ Năm được gộp: **181 test đạt**, analyzer sạch, backend build đạt và **12 kịch bản Flutter HTTP/SQLite thật đạt**. Không có lỗi mobile được tái hiện để sửa; kết quả này là mốc riêng, không thay cho lượt APK Thứ Bảy.
 
 ## Tuần 6 — Thứ Năm 10/12/2026
 

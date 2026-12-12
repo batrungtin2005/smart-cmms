@@ -2,9 +2,44 @@
 
 Dành cho máy Windows hiện tại. Dùng PowerShell trong VS Code; mở Docker Desktop trước.
 
+## APK tuần 6 — nhiệm vụ Thứ Bảy 12/12
+
+Nhánh `docs/sv05-apk-demo`, từ develop `bbba308`. App mới: **Smart CMMS 1.0.0+2**, gồm lịch sử bảo trì và Retry/Discard. [README](README.md) có bảng chọn `API_BASE_URL`; [báo cáo APK](docs/SV05_APK_DEMO_2026-12-12.md) có checklist điện thoại thật.
+
+Build hai APK, **trước khi mở giả lập** trên máy 8 GB RAM:
+
+```powershell
+cd D:\Tuan3\mobile
+# Sửa IP nếu PC không còn dùng 192.168.1.37.
+./tool/build_demo_apks.ps1 -PhoneApiBaseUrl http://192.168.1.37:3000/api/v1
+```
+
+- Giả lập: `build/demo/smart-cmms-1.0.0-2-emulator-debug.apk`.
+- Điện thoại cùng Wi-Fi PC: `build/demo/smart-cmms-1.0.0-2-android-lan-debug.apk`.
+- SHA-256/URL/commit nguồn: `build/demo/manifest.json`. Đổi IP backend thì build lại; `.env` không được đóng gói vào app. Cài bằng `adb -s <device-id> install -r <file-apk>` để giữ dữ liệu app.
+
+Kiểm tra tự động APK trên **giả lập dự án** (backend/DB riêng đang chạy; tài khoản test cấu hình trong `.env`, không chép mật khẩu vào lệnh):
+
+```powershell
+cd D:\Tuan3
+node mobile/tool/verify_assets_api.mjs
+node mobile/tool/verify_asset_history_api.mjs
+node mobile/tool/prepare_sync_fixture.mjs
+# Mở smart_cmms_api_30_light với camera asset-qr-camera.png như mục 2 bên dưới.
+node mobile/tool/verify_android_week6_demo.mjs
+```
+
+Script cài APK mới bằng `-r`, giữ hàng đợi cũ, tải dữ liệu online rồi tắt Wi-Fi/data của giả lập: quét QR/lịch sử cached, yêu cầu phụ tùng, đóng/mở app, tạo xung đột phiên bản trên API thật, Retry và Discard. Kiểm tra SQLite/receipt trên backend và vật tư PENDING chưa trừ kho. Tự bật lại mạng khi kết thúc. Không chạy song song công cụ điều khiển giao diện khác.
+
+Báo cáo/ảnh: `build/verification/week6-android-report.json`, `week6-*.png`. Nếu đang dở ở bước khôi phục, xem `stage`/lỗi trong báo cáo và dùng `node mobile/tool/verify_android_week6_demo.mjs --resume` với **cùng APK, fixture và UUID**, không tạo fixture mới. Nếu cần chạy lượt mới, lưu báo cáo cũ riêng trước khi tạo fixture mới. Không dùng `pm clear`/gỡ app để làm mất dữ liệu đang cần kiểm tra.
+
+Lượt nhiệm vụ Thứ Bảy đạt **7/7 nhóm trên Android 11/API 30**, báo cáo `status: passed`, giữ nguyên 7 thao tác cũ. Có tiếp tục từ checkpoint sau khi chỉnh công cụ kiểm tra; xem chi tiết trong báo cáo APK. Analyzer sạch, 231 unit/widget test đạt.
+
+Kết quả giả lập không thay thế checklist trên điện thoại thật. Hiện chưa có thiết bị thật kết nối và chưa có Mac để kiểm thử iOS.
+
 ## 1. Bật backend
 
-Nhánh nhiệm vụ Thứ Năm: `test/sv05-conflict-widget-tests`, tạo từ develop `1510f33` ngày 10/12/2026, đã có phần Thứ Hai–Thứ Tư. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
+Nhánh hiện tại `docs/sv05-apk-demo` đã có các PR mobile Thứ Hai–Thứ Sáu được gộp vào develop. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
 
 ```powershell
 cd D:\Tuan3
@@ -46,7 +81,7 @@ flutter pub get
 flutter run -d emulator-5554
 ```
 
-APK đã build ngày 29/11 chỉ có chức năng tuần 1–5. Khi cần cài APK trực tiếp, build lại từ source mới trước (`flutter build apk --debug` tại `mobile/`), rồi chạy:
+APK mới `1.0.0+2` đã thay bản ngày 29/11 để có chức năng tuần 6. Sau khi build bằng helper đầu tài liệu, đường dẫn chuẩn dưới đây là bản **giả lập**:
 
 ```powershell
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
