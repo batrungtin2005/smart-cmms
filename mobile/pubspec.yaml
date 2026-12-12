@@ -1,7 +1,7 @@
 name: smart_cmms_mobile
 description: "Smart CMMS Flutter Mobile App for Field Technicians - Zentech Company"
 publish_to: "none"
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
