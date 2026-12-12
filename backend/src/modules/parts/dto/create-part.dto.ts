@@ -7,7 +7,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
-  IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -18,10 +18,26 @@ import { PartStatus } from '../entities/part.entity';
 import { TransactionType } from '../entities/part-transaction.entity';
 import { MaintenanceEventType } from '../../history/entities/asset-history.entity';
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
 const trimToUndefined = ({ value }: { value: unknown }) => {
   if (typeof value !== 'string') return value;
   const trimmed = value.trim();
   return trimmed === '' ? undefined : trimmed;
+};
+
+const toOptionalNumber = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return undefined;
+    return Number(trimmed);
+  }
+  return typeof value === 'number' ? value : Number(value);
 };
 
 const trimAndIgnoreAll = ({ value }: { value: unknown }) => {
@@ -62,18 +78,21 @@ export type PartSortField = (typeof PART_SORT_FIELDS)[number];
 
 export class CreatePartDto {
   @ApiProperty({ example: 'PART-001', description: 'Mã phụ tùng duy nhất (VD: PART-001, PART-050)' })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'Mã phụ tùng không được để trống' })
   @IsString()
   @MaxLength(50)
   partCode: string;
 
   @ApiProperty({ example: 'Vòng bi SKF 6205-2RSH', description: 'Tên chi tiết phụ tùng' })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'Tên phụ tùng không được để trống' })
   @IsString()
   @MaxLength(200)
   name: string;
 
   @ApiProperty({ example: 'Bạc đạn', description: 'Loại / Danh mục phụ tùng' })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'Loại phụ tùng không được để trống' })
   @IsString()
   @MaxLength(100)
@@ -81,104 +100,116 @@ export class CreatePartDto {
 
   @ApiPropertyOptional({ example: 'Cái', default: 'Cái', description: 'Đơn vị tính (Cái, Bộ, Lít, Mét, Cuộn)' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(50)
   unit?: string = 'Cái';
 
   @ApiPropertyOptional({ example: 450000, description: 'Đơn giá vốn nhập kho (VNĐ)' })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
-  @Min(0)
+  @Min(0, { message: 'Đơn giá không được âm' })
   unitPrice?: number = 0;
 
   @ApiPropertyOptional({ example: 20, description: 'Số lượng tồn kho ban đầu (currentStock / quantity_on_hand)' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'Số lượng tồn kho phải là số nguyên' })
+  @Min(0, { message: 'Số lượng tồn kho không được âm' })
   currentStock?: number = 0;
 
   @ApiPropertyOptional({ example: 20, description: 'Bí danh số lượng tồn kho (quantity_on_hand)' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'quantityOnHand phải là số nguyên' })
+  @Min(0, { message: 'quantityOnHand không được âm' })
   quantityOnHand?: number;
 
   @ApiPropertyOptional({ example: 5, description: 'Ngưỡng tồn kho tối thiểu cảnh báo cần nhập thêm (minimum_stock)' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'Ngưỡng tồn tối thiểu phải là số nguyên' })
+  @Min(0, { message: 'Ngưỡng tồn tối thiểu không được âm' })
   minimumStock?: number = 5;
 
   @ApiPropertyOptional({ example: 100, description: 'Mức tồn kho tối đa' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'Ngưỡng tồn tối đa phải là số nguyên' })
+  @Min(0, { message: 'Ngưỡng tồn tối đa không được âm' })
   maximumStock?: number;
 
   @ApiPropertyOptional({ example: 'Kệ B - Tầng 2 - Ngăn 03', description: 'Vị trí giá / kệ trong kho' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   shelfLocation?: string;
 
   @ApiPropertyOptional({ example: 'Công ty TNHH Vòng Bi SKF Việt Nam', description: 'Nhà cung cấp / đối tác' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(255)
   supplierInfo?: string;
 }
 
 export class UpdatePartDto {
   @ApiPropertyOptional({ example: 'Vòng bi SKF 6205-2RSH (Chính hãng)' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(200)
   name?: string;
 
   @ApiPropertyOptional({ example: 'Bạc đạn' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   category?: string;
 
   @ApiPropertyOptional({ example: 'Cái' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(50)
   unit?: string;
 
   @ApiPropertyOptional({ example: 480000 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
-  @Min(0)
+  @Min(0, { message: 'Đơn giá không được âm' })
   unitPrice?: number;
 
   @ApiPropertyOptional({ example: 5, description: 'Ngưỡng tồn kho tối thiểu (minimum_stock)' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'Ngưỡng tồn tối thiểu phải là số nguyên' })
+  @Min(0, { message: 'Ngưỡng tồn tối thiểu không được âm' })
   minimumStock?: number;
 
   @ApiPropertyOptional({ example: 100 })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'Ngưỡng tồn tối đa phải là số nguyên' })
+  @Min(0, { message: 'Ngưỡng tồn tối đa không được âm' })
   maximumStock?: number;
 
   @ApiPropertyOptional({ example: 'Kệ A - Tầng 1 - Ngăn 02' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
   @MaxLength(100)
   shelfLocation?: string;
 
   @ApiPropertyOptional({ example: 'Nhà phân phối SKF Miền Nam' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(255)
   supplierInfo?: string;
 }
 
@@ -269,40 +300,48 @@ export class AdjustStockDto {
   @ApiProperty({ example: 10, description: 'Số lượng biến động' })
   @IsNotEmpty()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt({ message: 'Số lượng phải là số nguyên dương' })
   @Min(1, { message: 'Số lượng phải lớn hơn 0' })
   quantity: number;
 
   @ApiPropertyOptional({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
   @IsOptional()
-  @IsUUID('4')
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'workOrderId phải là UUID hợp lệ' })
   workOrderId?: string;
 
   @ApiPropertyOptional({ example: 'INV-2026-001' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(100)
   referenceCode?: string;
 
   @ApiPropertyOptional({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
   @IsOptional()
-  @IsUUID('4')
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'performedById phải là UUID hợp lệ' })
   performedById?: string;
 
   @ApiPropertyOptional({ example: 'Nhập bổ sung kho phụ tùng' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(255)
   notes?: string;
 }
 
 export class CreateAssetPartBomDto {
   @ApiProperty({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'assetId không được để trống' })
-  @IsUUID('4')
+  @Matches(UUID_PATTERN, { message: 'assetId phải là UUID hợp lệ' })
   assetId: string;
 
-  @ApiProperty({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
+  @ApiProperty({ example: 'b0000000-0000-0000-0000-000000000001' })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'partId không được để trống' })
-  @IsUUID('4')
+  @Matches(UUID_PATTERN, { message: 'partId phải là UUID hợp lệ' })
   partId: string;
 
   @ApiProperty({ example: 2, description: 'Định mức số lượng cần trên 1 thiết bị' })
@@ -314,48 +353,56 @@ export class CreateAssetPartBomDto {
 
   @ApiPropertyOptional({ example: 2000, description: 'Chu kỳ giờ máy chạy phải thay định kỳ' })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
   @Min(0)
   replacementIntervalHours?: number;
 
   @ApiPropertyOptional({ example: 180, description: 'Chu kỳ ngày' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(toOptionalNumber)
+  @IsInt({ message: 'Chu kỳ ngày phải là số nguyên không âm' })
   @Min(0)
   replacementIntervalDays?: number;
 
   @ApiPropertyOptional({ example: true, default: false })
   @IsOptional()
+  @Transform(toOptionalBoolean)
+  @IsBoolean()
   isCritical?: boolean = false;
 
   @ApiPropertyOptional({ example: 'Cụm puly động cơ chính' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(255)
   installationPosition?: string;
 
   @ApiPropertyOptional({ example: 'Cần siết lực 120Nm khi lắp' })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(255)
   notes?: string;
 }
 
 export class IssuePartToAssetDto {
   @ApiProperty({
-    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+    example: 'b0000000-0000-0000-0000-000000000001',
     description: 'UUID của phụ tùng cần xuất kho',
   })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'partId không được để trống' })
-  @IsUUID('4', { message: 'partId phải là UUID hợp lệ' })
+  @Matches(UUID_PATTERN, { message: 'partId phải là UUID hợp lệ' })
   partId: string;
 
   @ApiProperty({
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
     description: 'UUID của thiết bị được lắp/thay thế phụ tùng',
   })
+  @Transform(trimString)
   @IsNotEmpty({ message: 'assetId không được để trống' })
-  @IsUUID('4', { message: 'assetId phải là UUID hợp lệ' })
+  @Matches(UUID_PATTERN, { message: 'assetId phải là UUID hợp lệ' })
   assetId: string;
 
   @ApiProperty({
@@ -364,7 +411,7 @@ export class IssuePartToAssetDto {
   })
   @IsNotEmpty({ message: 'Số lượng không được để trống' })
   @Type(() => Number)
-  @IsNumber()
+  @IsInt({ message: 'Số lượng xuất kho phải là số nguyên dương' })
   @Min(1, { message: 'Số lượng xuất kho tối thiểu là 1' })
   quantity: number;
 
@@ -373,7 +420,8 @@ export class IssuePartToAssetDto {
     description: 'UUID phiếu công việc (Work Order) nếu có',
   })
   @IsOptional()
-  @IsUUID('4')
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'workOrderId phải là UUID hợp lệ' })
   workOrderId?: string;
 
   @ApiPropertyOptional({
@@ -381,7 +429,8 @@ export class IssuePartToAssetDto {
     description: 'UUID kỹ thuật viên thực hiện',
   })
   @IsOptional()
-  @IsUUID('4')
+  @Transform(trimToUndefined)
+  @Matches(UUID_PATTERN, { message: 'performedById phải là UUID hợp lệ' })
   performedById?: string;
 
   @ApiPropertyOptional({
@@ -391,6 +440,7 @@ export class IssuePartToAssetDto {
     description: 'Loại sự kiện (PART_REPLACEMENT, CORRECTIVE_REPAIR, PREVENTIVE_MAINTENANCE)',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsEnum(MaintenanceEventType)
   eventType?: MaintenanceEventType;
 
@@ -399,7 +449,9 @@ export class IssuePartToAssetDto {
     description: 'Lý do hoặc mô tả chi tiết công việc thay thế',
   })
   @IsOptional()
+  @Transform(trimToUndefined)
   @IsString()
+  @MaxLength(255)
   reason?: string;
 
   @ApiPropertyOptional({
@@ -407,7 +459,7 @@ export class IssuePartToAssetDto {
     description: 'Thời gian sửa chữa thực tế (giờ) phục vụ tính MTTR',
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
   @Min(0)
   actualRepairTimeHours?: number;
@@ -417,7 +469,7 @@ export class IssuePartToAssetDto {
     description: 'Thời gian dừng máy (downtime hours)',
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
   @Min(0)
   downtimeHours?: number;
@@ -427,7 +479,7 @@ export class IssuePartToAssetDto {
     description: 'Chi phí nhân công thực hiện (VNĐ)',
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(toOptionalNumber)
   @IsNumber()
   @Min(0)
   laborCost?: number;

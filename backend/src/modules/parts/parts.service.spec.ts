@@ -9,10 +9,17 @@ import { Part, PartStatus } from './entities/part.entity';
 import { TransactionType } from './entities/part-transaction.entity';
 import {
   AdjustStockDto,
+  CreateAssetPartBomDto,
   CreatePartDto,
   IssuePartToAssetDto,
   QueryPartDto,
+  UpdatePartDto,
 } from './dto/create-part.dto';
+import {
+  ExportPartStockDto,
+  ImportPartStockDto,
+  QueryPartTransactionDto,
+} from './part-transactions/dto';
 
 describe('PartsService (Unit Tests)', () => {
   let service: PartsService;
@@ -133,6 +140,108 @@ describe('PartsService (Unit Tests)', () => {
         validationPipe.transform(
           { partId: 'invalid-id', assetId: 'not-uuid', quantity: -1 },
           { type: 'body', metatype: IssuePartToAssetDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('chặn khoảng trắng rỗng và số thập phân trên CreatePartDto / UpdatePartDto', async () => {
+      await expect(
+        validationPipe.transform(
+          { partCode: '   ', name: 'Vòng bi', category: 'Vòng bi' },
+          { type: 'body', metatype: CreatePartDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        validationPipe.transform(
+          { partCode: 'PART-777', name: 'Vòng bi', category: 'Vòng bi', currentStock: 2.5 },
+          { type: 'body', metatype: CreatePartDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const updateDto = await validationPipe.transform(
+        { name: '  Vòng bi SKF  ', unitPrice: '', minimumStock: '' },
+        { type: 'body', metatype: UpdatePartDto },
+      );
+      expect(updateDto.name).toBe('Vòng bi SKF');
+      expect(updateDto.unitPrice).toBeUndefined();
+      expect(updateDto.minimumStock).toBeUndefined();
+    });
+
+    it('chấp nhận partId seed Zentech và chuẩn hóa form Web trên ImportPartStockDto, ExportPartStockDto, BOM & QueryPartTransactionDto', async () => {
+      const seededPartId = 'b0000000-0000-0000-0000-000000000001';
+      const seededAssetId = 'a0000000-0000-0000-0000-000000000001';
+
+      const importDto = await validationPipe.transform(
+        {
+          partId: seededPartId,
+          quantity: '10',
+          unitPrice: '',
+          performedById: '',
+          notes: '  Nhập bổ sung  ',
+        },
+        { type: 'body', metatype: ImportPartStockDto },
+      );
+      expect(importDto.partId).toBe(seededPartId);
+      expect(importDto.quantity).toBe(10);
+      expect(importDto.unitPrice).toBeUndefined();
+      expect(importDto.performedById).toBeUndefined();
+      expect(importDto.notes).toBe('Nhập bổ sung');
+
+      await expect(
+        validationPipe.transform(
+          { partId: seededPartId, quantity: 1.5 },
+          { type: 'body', metatype: ImportPartStockDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const exportDto = await validationPipe.transform(
+        {
+          partId: seededPartId,
+          quantity: 2,
+          workOrderId: '',
+          assetId: '',
+          performedById: '',
+          reason: '  Xuất thay thế  ',
+        },
+        { type: 'body', metatype: ExportPartStockDto },
+      );
+      expect(exportDto.partId).toBe(seededPartId);
+      expect(exportDto.workOrderId).toBeUndefined();
+      expect(exportDto.reason).toBe('Xuất thay thế');
+
+      const bomDto = await validationPipe.transform(
+        {
+          assetId: seededAssetId,
+          partId: seededPartId,
+          standardQuantity: 2,
+          isCritical: 'true',
+          replacementIntervalHours: '',
+        },
+        { type: 'body', metatype: CreateAssetPartBomDto },
+      );
+      expect(bomDto.isCritical).toBe(true);
+      expect(bomDto.replacementIntervalHours).toBeUndefined();
+
+      const txQuery = await validationPipe.transform(
+        {
+          page: '1',
+          limit: '50',
+          partId: seededPartId,
+          transactionType: 'ALL',
+          startDate: '2026-01-01',
+          endDate: '',
+        },
+        { type: 'query', metatype: QueryPartTransactionDto },
+      );
+      expect(txQuery.partId).toBe(seededPartId);
+      expect(txQuery.transactionType).toBeUndefined();
+      expect(txQuery.endDate).toBeUndefined();
+
+      await expect(
+        validationPipe.transform(
+          { startDate: 'sai-ngay' },
+          { type: 'query', metatype: QueryPartTransactionDto },
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
