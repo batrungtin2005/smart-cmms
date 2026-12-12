@@ -1,6 +1,17 @@
 # SV05 — Tiến độ mobile tuần 1–6
 
-**Cập nhật:** 09/12/2026. **Nhánh hiện tại:** `feat/sv05-conflict-retry-ui`.
+**Cập nhật:** 10/12/2026. **Nhánh hiện tại:** `test/sv05-conflict-widget-tests`.
+
+## Tuần 6 — Thứ Năm 10/12/2026
+
+- Tạo nhánh task mới từ develop `1510f33`, đã gộp bốn commit Thứ Tư. Chỉ thay đổi mobile, không cần bổ sung API cho nhiệm vụ kiểm thử widget hôm nay.
+- **17 widget test lịch sử**: loading/rỗng, chi tiết sự kiện/phụ tùng, trường thiếu, nhãn offline/thời điểm lưu, xem thêm 23 sự kiện, refresh/chống bấm lặp, 503 giữ dữ liệu cũ, lỗi mạng/generic, 401/403/404 xóa nội dung cũ, bỏ màn hình khi đang tải, màn hình nhỏ/chữ lớn.
+- **33 widget test CONFLICT**: đọc hàng đợi loading/lỗi/rỗng, thiếu cấu hình API, phân biệt 409 và thiếu kho, không bịa số tồn, UUID va chạm/lỗi validate, kết quả chưa rõ/chuỗi phụ thuộc, đúng tài khoản/UUID/phiếu, giữ lịch sử, xác nhận/hủy/bấm lặp, khóa nút khi đang xử lý, 503/401/403, thay đổi kết nối, callback sau dispose và chữ lớn.
+- Giữ **8 smoke test cũ**, tách fixture đồng bộ dùng chung để ghi nhận chính xác user/UUID/workOrderId. Fixture Discard chỉ thay đổi các thao tác thuộc phiếu được chọn, giữ receipt/envelope/nội dung cũ để kiểm tra.
+- Test mới tái hiện hai lỗi trên code cũ: Discard vẫn được bật khi `syncAvailable=false`; Retry/Discard/Sync nhận 401 sau khi màn hình đã đóng vẫn gọi callback hết phiên. Đã sửa hai điều kiện tại `sync_queue_page.dart`; các test tương ứng đều đạt sau sửa.
+- Kết quả **58/58 widget test liên quan đạt** (50 mới), `flutter analyze` sạch; toàn bộ **231 unit/widget tests đạt**, 4 bộ live opt-in được bỏ qua trong lượt mặc định. Báo cáo máy đọc được: `build/verification/widget-tests-report.json`; log `dec10-widgets.log`, `dec10-analyze.log`, `dec10-tests-machine.log`.
+- Lượt hôm nay chạy trong Flutter Test bằng repository giả lập; không chạy lại API thật, không thay dữ liệu database/backend, không build APK mới hoặc kiểm thử thiết bị native. Các kết quả thật ngày 08–09/12 bên dưới thuộc những lượt trước. Màn hình 360×740/chữ 150% là mô phỏng bố cục trong widget test.
+- Đã cập nhật lệnh chạy trong hướng dẫn demo. Tiếp theo theo lịch lead: Thứ Sáu nhận/sửa Issue QA; Thứ Bảy APK và kiểm thử trên máy Android thật. iOS vẫn cần máy Mac để build/kiểm thử.
 
 ## Tuần 6 — Thứ Tư 09/12/2026
 

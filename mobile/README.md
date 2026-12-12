@@ -4,6 +4,16 @@
 
 Xem nhanh: [hướng dẫn chạy demo](HUONG_DAN_DEMO.md) · [tiến độ SV05 tuần 1–6](docs/SV05_TIEN_DO.md).
 
+## Tuần 6 — Thứ Năm 10/12: widget test lịch sử và CONFLICT
+
+Nhánh `test/sv05-conflict-widget-tests`, tạo từ develop `1510f33` đã gộp phần Thứ Tư. Bổ sung **50 widget test**: 17 cho lịch sử bảo trì, 33 cho CONFLICT/Retry/Discard; cùng 8 smoke test có sẵn thành **58 test giao diện** liên quan.
+
+Các trường hợp gồm tải/rỗng/lỗi, phân trang cục bộ và refresh lịch sử, quyền 401/403/404, giữ dữ liệu khi lỗi tạm thời, đúng tài khoản/phiếu khi Retry/Discard, chuỗi phụ thuộc, xác nhận/bấm lặp, kết nối và bỏ màn hình khi thao tác chưa xong. Kiểm tra bố cục 360×740 với cỡ chữ 150%.
+
+Bộ test phát hiện và xác minh hai sửa lỗi tại `sync_queue_page.dart`: Discard bị khóa khi Sync API chưa cấu hình; phản hồi 401 muộn từ màn hình đã đóng không gọi xử lý hết phiên nữa. Dùng chung fixture ghi nhận tham số/lời gọi cho các test đồng bộ.
+
+Ngày 10/12: `flutter analyze` sạch; **231 test unit/widget đạt**, 4 bộ API thật opt-in được bỏ qua. Lượt này dùng Flutter Test/repository giả lập; kết quả API thật và Android của các ngày trước được ghi riêng. Lệnh chạy xem [hướng dẫn demo](HUONG_DAN_DEMO.md), báo cáo `build/verification/widget-tests-report.json`. Kiểm thử APK/thiết bị thật vẫn theo lịch của lead.
+
 ## Tuần 6 — Thứ Tư 09/12: CONFLICT và Retry/Discard
 
 Nhánh `feat/sv05-conflict-retry-ui`, tạo từ develop `99e47f8`. Trang Trạng thái đồng bộ hiển thị lý do xung đột, hướng xử lý, phụ tùng/số lượng và tồn lúc chọn nếu có. Hai nút **Thử lại (Retry)** / **Hủy thao tác (Discard)** đều có xác nhận, khóa khi mất mạng hoặc đang xử lý.
