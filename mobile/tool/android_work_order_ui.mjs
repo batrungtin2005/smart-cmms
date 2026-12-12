@@ -38,8 +38,13 @@ export async function seek(text,{exact=false,scroll=false,clickable=false}={}) {
   await hideKeyboard();
   if(scroll)await top();
   for(let i=0;i<(scroll?16:3);i++) {
-    const found=nodes(await workScreen()).find(n=>(!clickable || n.clickable==='true') &&
-      (exact?label(n)===text:label(n).includes(text)));
+    const found=nodes(await workScreen()).find(n=> {
+      const bounds=n.bounds?.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)?.slice(1).map(Number);
+      const visible=bounds && bounds[2]>bounds[0] && bounds[3]>bounds[1] && bounds[3]>40 && bounds[1]<1208;
+      const center=bounds && (bounds[1]+bounds[3])/2;
+      return visible && (!clickable || n.clickable==='true' && n.enabled!=='false' && center>40 && center<1208) &&
+        (exact?label(n)===text:label(n).includes(text));
+    });
     if(found)return found;
     if(scroll)shell('input','swipe','675','1100','675','400','700');
   }

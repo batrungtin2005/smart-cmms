@@ -63,7 +63,7 @@ async function recoveryButton(uuid) {
     if (uuidNode) {
       const rect = uuidNode.bounds.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)?.slice(1).map(Number);
       if (rect && rect[3] > rect[1] && rect[1] >= 140 && rect[3] < 1180) {
-        const button = visible.filter(n => n.clickable === 'true' && label(n) === 'Lấy dữ liệu máy chủ')
+        const button = visible.filter(n => n.clickable === 'true' && label(n) === 'Hủy thao tác (Discard)')
           .map(n => ({ node: n, rect: n.bounds.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)?.slice(1).map(Number) }))
           // Flutter may expose selectable UUID bounds as the entire Card.
           .filter(n => n.rect && n.rect[3] <= 1216 && n.rect[3] > n.rect[1] &&
@@ -79,7 +79,7 @@ async function recoveryButton(uuid) {
 async function finishRecovery(db, initial) {
   const button = await recoveryButton(context.conflictOperationUuid);
   screenshot('sync-conflict-android.png');
-  tap(button); await seek('Lấy dữ liệu máy chủ?'); await press('Lấy dữ liệu máy chủ');
+  tap(button); await seek('Hủy thao tác trên máy?'); await press('Hủy thao tác');
   await delay(2000); screenshot('sync-reconciled-android.png');
   const final = snapshot('final'), recovered = final.find(o => o.uuid === context.conflictOperationUuid);
   assert.equal(recovered.resolved, 1); assert.equal(recovered.status, 'CONFLICT');
