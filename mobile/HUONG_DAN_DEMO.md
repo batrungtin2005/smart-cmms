@@ -4,7 +4,7 @@ Dành cho máy Windows hiện tại. Dùng PowerShell trong VS Code; mở Docker
 
 ## 1. Bật backend
 
-Nhánh nhiệm vụ Thứ Tư: `feat/sv05-conflict-retry-ui`, tạo từ develop `99e47f8` ngày 09/12/2026, đã có phần Thứ Hai/Thứ Ba. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
+Nhánh nhiệm vụ Thứ Năm: `test/sv05-conflict-widget-tests`, tạo từ develop `1510f33` ngày 10/12/2026, đã có phần Thứ Hai–Thứ Tư. Database riêng trên máy này đã được sao lưu và nâng cấp ở đợt trước. Nếu dùng lại database demo cũ ở máy khác: dừng backend, giữ PostgreSQL chạy rồi dùng `node mobile/tool/prepare_sync_backend.mjs` tại thư mục gốc. Công cụ chỉ hỗ trợ `smart_cmms_mobile_dev` trên localhost và sao lưu trước khi nâng cấp; xem thêm [migration của nhóm](../backend/src/database/migrations/README.md).
 
 ```powershell
 cd D:\Tuan3
@@ -160,6 +160,34 @@ flutter test test/conflict_retry_live_test.dart --dart-define=MOBILE_LIVE_CONFLI
 ```
 
 Kết quả ngày 09/12: **181 unit/widget tests và 4 kịch bản API thật đạt**. Báo cáo `mobile/build/verification/conflict-retry-live-report.json`, log `dec09-*`. Lượt này chưa build APK demo mới hoặc chạy UI native/iOS; dùng source mới để trình diễn.
+
+## Thứ Năm tuần 6 (10/12): chạy widget test lịch sử / CONFLICT
+
+Mở terminal PowerShell, chạy:
+
+```powershell
+cd D:\Tuan3\mobile
+flutter test test/asset_history_widget_test.dart test/sync_conflict_widget_test.dart test/sync_queue_widget_test.dart
+```
+
+Kết quả mong đợi: **58 test đạt** (50 test mới hôm nay + 8 smoke test có sẵn).
+
+| Bộ test | Số test | Kiểm tra chính |
+| --- | ---: | --- |
+| `asset_history_widget_test.dart` | 17 | Tải/rỗng/lỗi, xem thêm, refresh, offline, 401/403/404, rời màn hình khi đang tải |
+| `sync_conflict_widget_test.dart` | 33 | Retry/Discard, đúng tài khoản/phiếu, bấm lặp, lỗi, trạng thái kết nối, phản hồi muộn, chữ lớn |
+| `sync_queue_widget_test.dart` | 8 | Luồng đồng bộ và xác nhận cơ bản đã có từ trước |
+
+Kiểm tra toàn bộ mobile:
+
+```powershell
+flutter analyze
+flutter test
+```
+
+Ngày 10/12: analyzer sạch, **231 test đạt**, 4 bộ API thật opt-in được bỏ qua trong lượt mặc định. Test widget dùng repository giả lập, chạy trực tiếp bằng Flutter Test; không cần bật backend hoặc giả lập Android.
+
+Đã sửa hai lỗi được test phát hiện: khóa Discard khi chưa cấu hình Sync API; bỏ qua callback hết phiên từ yêu cầu của màn hình đã đóng. Log `mobile/build/verification/dec10-*`, báo cáo `widget-tests-report.json`. Kiểm thử API thật ngày 09/12 ở mục Thứ Tư; APK/điện thoại thật theo lịch Thứ Bảy.
 
 ## Tuần 4–5: thử mất mạng, mở lại app và đồng bộ thật
 

@@ -65,6 +65,10 @@ class FakeAssetRepository implements AssetRepository {
   Object? error;
   Future<AssetDetails>? pending;
   int historyCalls = 0;
+  final historyRefreshFlags = <bool>[];
+  final historyAssetIds = <String>[];
+  Future<AssetMaintenanceHistory> Function(String id, bool refresh)?
+      historyHook;
   String? lastHistoryAssetId;
   Object? historyError;
   Future<AssetMaintenanceHistory>? pendingHistory;
@@ -74,6 +78,9 @@ class FakeAssetRepository implements AssetRepository {
       {bool refresh = false}) async {
     historyCalls++;
     lastHistoryAssetId = id;
+    historyRefreshFlags.add(refresh);
+    historyAssetIds.add(id);
+    if (historyHook != null) return historyHook!(id, refresh);
     if (historyError != null) throw historyError!;
     if (pendingHistory != null) return pendingHistory!;
     return historyResult ??

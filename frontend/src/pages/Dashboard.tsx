@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from "react";
 import {
   Wrench,
   Activity,
@@ -5,6 +6,7 @@ import {
   CheckCircle2,
   ShieldAlert,
   ArrowUpRight,
+  RefreshCw,
 } from "lucide-react";
 import {
   PieChart,
@@ -19,265 +21,490 @@ import {
   CartesianGrid,
   Legend,
 } from "recharts";
+import { Link } from "react-router-dom";
+import apiClient from "../services/api-client";
+
+interface StatusCount {
+  status: string;
+  count: number;
+}
+
+interface PriorityCount {
+  priority: string;
+  count: number;
+}
+
+interface TopFailureAsset {
+  asset_id: string;
+  asset_code: string;
+  name: string;
+  failures: number;
+}
+
+interface DashboardReportData {
+  assetStatus: StatusCount[];
+  workOrderStatus: StatusCount[];
+  workOrderPriority: PriorityCount[];
+  topFailureAssets: TopFailureAsset[];
+}
+
+interface KpiSummaryData {
+  totalFailures: number;
+  totalRepairTimeHours: number;
+  totalDowntimeHours: number;
+  operatingHours: number | null;
+  mttrHours?: number | null;
+  mtbfHours?: number | null;
+  availabilityPercent?: number | null;
+}
+
+interface UrgentWorkOrderItem {
+  id: string;
+  workOrderCode?: string;
+  title: string;
+  status: string;
+  priority: string;
+  scheduledEndDate?: string | null;
+  asset?: {
+    assetCode?: string;
+    name?: string;
+  };
+  assignedTechnician?: {
+    fullName?: string;
+    username?: string;
+  } | null;
+}
+
+const ASSET_STATUS_META: Record<string, { label: string; color: string }> = {
+  ACTIVE: { label: "Hoạt động (ACTIVE)", color: "#16a34a" },
+  OPERATIONAL: { label: "Hoạt động", color: "#16a34a" },
+  UNDER_MAINTENANCE: { label: "Đang bảo trì", color: "#d97706" },
+  MAINTENANCE: { label: "Đang bảo trì", color: "#d97706" },
+  DOWN: { label: "Sự cố / Dừng máy", color: "#dc2626" },
+  BROKEN: { label: "Sự cố / Hỏng", color: "#dc2626" },
+  DECOMMISSIONED: { label: "Ngừng sử dụng", color: "#64748b" },
+};
+
+function getCurrentRole(): string {
+  try {
+    const raw =
+      localStorage.getItem("user_info") || localStorage.getItem("user");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const roleName =
+        typeof parsed.role === "string" ? parsed.role : parsed.role?.name;
+      if (roleName) return String(roleName).toUpperCase();
+    }
+  } catch {
+    // ignore
+  }
+  return "ADMIN";
+}
 
 export default function Dashboard() {
-  const assetStatusData = [
-    { name: "Hoạt động", value: 270, color: "#16a34a" },
-    { name: "Đang bảo trì", value: 20, color: "#d97706" },
-    { name: "Sự cố / Hỏng", value: 10, color: "#dc2626" },
-  ];
+  const roleName = getCurrentRole();
+  const canViewReports =
+    roleName === "ADMIN" || roleName === "MAINTENANCE_MANAGER";
 
-  const priorityData = [
-    { priority: "High (Cao)", open: 15, inProgress: 25, completed: 160 },
-    { priority: "Medium (TB)", open: 40, inProgress: 80, completed: 380 },
-    { priority: "Low (Thấp)", open: 30, inProgress: 50, completed: 220 },
-  ];
+  const [dashboardData, setDashboardData] =
+    useState<DashboardReportData | null>(null);
+  const [kpiSummary, setKpiSummary] = useState<KpiSummaryData | null>(null);
+  const [urgentOrders, setUrgentOrders] = useState<UrgentWorkOrderItem[]>([]);
+  const [loading, setLoading] = useState(false);
 
-  const urgentWorkOrders = [
-    {
-      id: "WO-2026-0984",
-      asset: "Máy nén khí trục vít Atlas Copco #02",
-      issue: "Áp suất đầu ra giảm đột ngột, cảnh báo quá nhiệt",
-      assignee: "Nguyễn Văn An",
-      status: "OPEN",
-      dueDate: "Hôm nay, 14:00",
-    },
-    {
-      id: "WO-2026-0991",
-      asset: "Băng tải đóng gói tự động Line 1",
-      issue: "Đứt dây curoa truyền động chính, dừng dây chuyền",
-      assignee: "Trần Minh Khoa",
-      status: "IN_PROGRESS",
-      dueDate: "Hôm nay, 16:30",
-    },
-    {
-      id: "WO-2026-0995",
-      asset: "Máy CNC Phay đứng Makino F5",
-      issue: "Lỗi cảm biến trục chính Spindle Alarm 401",
-      assignee: "Lê Hoàng Nam",
-      status: "ASSIGNED",
-      dueDate: "Ngày mai, 09:00",
-    },
-    {
-      id: "WO-2026-0998",
-      asset: "Hệ thống làm lạnh Chiller Trane #01",
-      issue: "Rò rỉ môi chất lạnh tại van tiết lưu",
-      assignee: "Chưa phân công",
-      status: "OPEN",
-      dueDate: "Quá hạn 2 giờ",
-    },
-  ];
+  const fetchDashboard = useCallback(async () => {
+    setLoading(true);
+    try {
+      const requests: Promise<unknown>[] = [
+        apiClient.get("/work-orders", {
+          params: { page: 1, limit: 8, priority: "HIGH" },
+        }),
+      ];
+      if (canViewReports) {
+        requests.push(apiClient.get("/reports/dashboard"));
+        requests.push(
+          apiClient.get("/reports/kpi/mttr-mtbf", {
+            params: { page: 1, limit: 10 },
+          }),
+        );
+      }
+
+      const results = await Promise.allSettled(requests);
+
+      if (results[0].status === "fulfilled") {
+        const woRes = results[0].value as {
+          data?: {
+            data?: { items?: UrgentWorkOrderItem[] };
+            items?: UrgentWorkOrderItem[];
+          };
+        };
+        const items = woRes.data?.data?.items ?? woRes.data?.items ?? [];
+        setUrgentOrders(
+          Array.isArray(items)
+            ? items.filter(
+                (w) => w.status !== "CLOSED" && w.status !== "CANCELLED",
+              )
+            : [],
+        );
+      }
+
+      if (canViewReports && results[1]?.status === "fulfilled") {
+        const dashRes = results[1].value as {
+          data?: { data?: DashboardReportData } & DashboardReportData;
+        };
+        setDashboardData(dashRes.data?.data ?? dashRes.data ?? null);
+      }
+
+      if (canViewReports && results[2]?.status === "fulfilled") {
+        const kpiRes = results[2].value as {
+          data?: {
+            data?: { summary?: KpiSummaryData };
+            summary?: KpiSummaryData;
+          };
+        };
+        const summary =
+          kpiRes.data?.data?.summary ?? kpiRes.data?.summary ?? null;
+        setKpiSummary(summary);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [canViewReports]);
+
+  useEffect(() => {
+    fetchDashboard();
+  }, [fetchDashboard]);
+
+  const assetPieData = (dashboardData?.assetStatus ?? []).map((item) => {
+    const meta = ASSET_STATUS_META[item.status] || {
+      label: item.status,
+      color: "#0284c7",
+    };
+    return {
+      name: meta.label,
+      value: Number(item.count) || 0,
+      color: meta.color,
+    };
+  });
+
+  const totalAssets = assetPieData.reduce((acc, cur) => acc + cur.value, 0);
+
+  const priorityBarData = (dashboardData?.workOrderPriority ?? []).map(
+    (item) => ({
+      priority: item.priority,
+      count: Number(item.count) || 0,
+    }),
+  );
+
+  const totalWorkOrders = (dashboardData?.workOrderStatus ?? []).reduce(
+    (acc, cur) => acc + (Number(cur.count) || 0),
+    0,
+  );
+
+  const formatMetricHours = (val?: number | null) => {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) {
+      return "N/A";
+    }
+    return `${Number(val).toFixed(2)} giờ`;
+  };
 
   return (
     <div style={{ paddingBottom: "30px" }}>
-      <div style={{ marginBottom: "20px" }}>
-        <h2 style={{ margin: 0, color: "#0f172a" }}>
-          Dashboard Quản trị (KPI Analytics)
-        </h2>
-        <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "14px" }}>
-          Báo cáo thời gian thực chỉ số vận hành và tình trạng thiết bị
-        </p>
-      </div>
-
-      {/* Grid 4 Thẻ KPI */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4, 1fr)",
-          gap: "16px",
-          marginBottom: "24px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "20px",
         }}
       >
-        <div
+        <div>
+          <h2 style={{ margin: 0, color: "#0f172a" }}>
+            Dashboard Quản trị (KPI Analytics)
+          </h2>
+          <p
+            style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "14px" }}
+          >
+            Báo cáo thời gian thực chỉ số vận hành và tình trạng thiết bị
+          </p>
+        </div>
+        <button
+          onClick={fetchDashboard}
+          disabled={loading}
           style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "8px 14px",
             background: "#fff",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
+            border: "1px solid #cbd5e1",
+            borderRadius: "6px",
+            cursor: "pointer",
+            fontSize: "13px",
+            fontWeight: 600,
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: "8px",
-            }}
-          >
-            <span
-              style={{ fontSize: "13px", color: "#64748b", fontWeight: "bold" }}
-            >
-              MTTR (T.gian sửa TB)
-            </span>
-            <Clock size={20} color="#0284c7" />
-          </div>
-          <div style={{ fontSize: "24px", fontWeight: "bold" }}>2.4 giờ</div>
-          <span style={{ fontSize: "12px", color: "#16a34a" }}>
-            Giảm 12% so với tháng trước
-          </span>
-        </div>
-
-        <div
-          style={{
-            background: "#fff",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: "8px",
-            }}
-          >
-            <span
-              style={{ fontSize: "13px", color: "#64748b", fontWeight: "bold" }}
-            >
-              MTBF (T.gian giữa 2 sự cố)
-            </span>
-            <Activity size={20} color="#16a34a" />
-          </div>
-          <div style={{ fontSize: "24px", fontWeight: "bold" }}>185 giờ</div>
-          <span style={{ fontSize: "12px", color: "#16a34a" }}>
-            Tăng 8.5% độ tin cậy máy
-          </span>
-        </div>
-
-        <div
-          style={{
-            background: "#fff",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: "8px",
-            }}
-          >
-            <span
-              style={{ fontSize: "13px", color: "#64748b", fontWeight: "bold" }}
-            >
-              Hiệu suất máy (OEE)
-            </span>
-            <Wrench size={20} color="#d97706" />
-          </div>
-          <div style={{ fontSize: "24px", fontWeight: "bold" }}>87.5%</div>
-          <span style={{ fontSize: "12px", color: "#64748b" }}>
-            Đạt mục tiêu nhà máy
-          </span>
-        </div>
-
-        <div
-          style={{
-            background: "#fff",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: "8px",
-            }}
-          >
-            <span
-              style={{ fontSize: "13px", color: "#64748b", fontWeight: "bold" }}
-            >
-              Tổng Work Orders
-            </span>
-            <CheckCircle2 size={20} color="#475569" />
-          </div>
-          <div style={{ fontSize: "24px", fontWeight: "bold" }}>
-            1,000 phiếu
-          </div>
-          <span style={{ fontSize: "12px", color: "#16a34a" }}>
-            100% dữ liệu đã load
-          </span>
-        </div>
+          <RefreshCw size={15} /> {loading ? "Đang tải..." : "Làm mới dữ liệu"}
+        </button>
       </div>
 
-      {/* Biểu đồ Recharts */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "20px",
-          marginBottom: "24px",
-        }}
-      >
-        <div
-          style={{
-            background: "#fff",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <h3 style={{ margin: "0 0 16px 0", fontSize: "16px" }}>
-            Tỉ lệ tình trạng 300 thiết bị
-          </h3>
-          <div style={{ height: 250 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={assetStatusData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={85}
-                  dataKey="value"
+      {canViewReports && (
+        <>
+          {/* Grid 4 Thẻ KPI từ API */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "16px",
+              marginBottom: "24px",
+            }}
+          >
+            <div
+              style={{
+                background: "#fff",
+                padding: "20px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "8px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "13px",
+                    color: "#64748b",
+                    fontWeight: "bold",
+                  }}
                 >
-                  {assetStatusData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+                  MTTR (T.gian sửa TB)
+                </span>
+                <Clock size={20} color="#0284c7" />
+              </div>
+              <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+                {formatMetricHours(kpiSummary?.mttrHours)}
+              </div>
+              <span style={{ fontSize: "12px", color: "#64748b" }}>
+                Tổng sửa chữa: {kpiSummary?.totalRepairTimeHours ?? 0} giờ
+              </span>
+            </div>
 
-        <div
-          style={{
-            background: "#fff",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <h3 style={{ margin: "0 0 16px 0", fontSize: "16px" }}>
-            Phân bổ 1.000 phiếu theo độ ưu tiên
-          </h3>
-          <div style={{ height: 250 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={priorityData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="priority" />
-                <YAxis />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="completed" name="Hoàn thành" fill="#16a34a" />
-                <Bar dataKey="inProgress" name="Đang sửa" fill="#d97706" />
-                <Bar dataKey="open" name="Chờ xử lý" fill="#64748b" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
+            <div
+              style={{
+                background: "#fff",
+                padding: "20px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "8px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "13px",
+                    color: "#64748b",
+                    fontWeight: "bold",
+                  }}
+                >
+                  MTBF (T.gian giữa 2 sự cố)
+                </span>
+                <Activity size={20} color="#16a34a" />
+              </div>
+              <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+                {formatMetricHours(kpiSummary?.mtbfHours)}
+              </div>
+              <span style={{ fontSize: "12px", color: "#64748b" }}>
+                Tổng số sự cố tính KPI: {kpiSummary?.totalFailures ?? 0} lần
+              </span>
+            </div>
 
-      {/* Bảng công việc khẩn cấp */}
+            <div
+              style={{
+                background: "#fff",
+                padding: "20px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "8px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "13px",
+                    color: "#64748b",
+                    fontWeight: "bold",
+                  }}
+                >
+                  Độ sẵn sàng / Giờ vận hành
+                </span>
+                <Wrench size={20} color="#d97706" />
+              </div>
+              <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+                {kpiSummary?.availabilityPercent != null
+                  ? `${Number(kpiSummary.availabilityPercent).toFixed(1)}%`
+                  : `${kpiSummary?.operatingHours ?? 0} giờ`}
+              </div>
+              <span style={{ fontSize: "12px", color: "#64748b" }}>
+                Downtime: {kpiSummary?.totalDowntimeHours ?? 0} giờ
+              </span>
+            </div>
+
+            <div
+              style={{
+                background: "#fff",
+                padding: "20px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "8px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "13px",
+                    color: "#64748b",
+                    fontWeight: "bold",
+                  }}
+                >
+                  Tổng Work Orders
+                </span>
+                <CheckCircle2 size={20} color="#475569" />
+              </div>
+              <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+                {totalWorkOrders.toLocaleString("vi-VN")} phiếu
+              </div>
+              <span style={{ fontSize: "12px", color: "#16a34a" }}>
+                Trên tổng số {totalAssets} thiết bị
+              </span>
+            </div>
+          </div>
+
+          {/* Biểu đồ Recharts từ GET /reports/dashboard */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
+              gap: "20px",
+              marginBottom: "24px",
+            }}
+          >
+            <div
+              style={{
+                background: "#fff",
+                padding: "20px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <h3 style={{ margin: "0 0 16px 0", fontSize: "16px" }}>
+                Tỉ lệ tình trạng thiết bị ({totalAssets} thiết bị)
+              </h3>
+              <div style={{ height: 250 }}>
+                {assetPieData.length === 0 ? (
+                  <div
+                    style={{
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#94a3b8",
+                    }}
+                  >
+                    Chưa có dữ liệu trạng thái thiết bị
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={assetPieData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={85}
+                        dataKey="value"
+                      >
+                        {assetPieData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: "#fff",
+                padding: "20px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <h3 style={{ margin: "0 0 16px 0", fontSize: "16px" }}>
+                Phân bổ Work Orders theo độ ưu tiên
+              </h3>
+              <div style={{ height: 250 }}>
+                {priorityBarData.length === 0 ? (
+                  <div
+                    style={{
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#94a3b8",
+                    }}
+                  >
+                    Chưa có dữ liệu Work Orders
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={priorityBarData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="priority" />
+                      <YAxis />
+                      <Tooltip />
+                      <Legend />
+                      <Bar
+                        dataKey="count"
+                        name="Số lượng phiếu"
+                        fill="#0284c7"
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Bảng công việc khẩn cấp từ GET /work-orders */}
       <div
         style={{
           background: "#fff",
@@ -298,11 +525,11 @@ export default function Dashboard() {
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <ShieldAlert size={20} color="#dc2626" />
             <h3 style={{ margin: 0, fontSize: "16px", color: "#0f172a" }}>
-              Danh sách công việc cần xử lý khẩn cấp (High Priority)
+              Công việc ưu tiên cao đang mở (High Priority)
             </h3>
           </div>
-          <a
-            href="/work-orders"
+          <Link
+            to="/work-orders"
             style={{
               display: "flex",
               alignItems: "center",
@@ -314,7 +541,7 @@ export default function Dashboard() {
             }}
           >
             Xem tất cả phiếu <ArrowUpRight size={16} />
-          </a>
+          </Link>
         </div>
 
         <table
@@ -335,64 +562,89 @@ export default function Dashboard() {
             >
               <th style={{ padding: "10px 12px" }}>Mã phiếu</th>
               <th style={{ padding: "10px 12px" }}>Thiết bị</th>
-              <th style={{ padding: "10px 12px" }}>Sự cố ghi nhận</th>
+              <th style={{ padding: "10px 12px" }}>Nội dung công việc</th>
               <th style={{ padding: "10px 12px" }}>Kỹ thuật viên</th>
               <th style={{ padding: "10px 12px" }}>Trạng thái</th>
               <th style={{ padding: "10px 12px" }}>Hạn xử lý</th>
             </tr>
           </thead>
           <tbody>
-            {urgentWorkOrders.map((wo) => (
-              <tr
-                key={wo.id}
-                style={{ borderBottom: "1px solid #f1f5f9", color: "#1e293b" }}
-              >
+            {urgentOrders.length === 0 ? (
+              <tr>
                 <td
+                  colSpan={6}
                   style={{
-                    padding: "12px",
-                    fontWeight: "bold",
-                    color: "#dc2626",
+                    padding: "20px",
+                    textAlign: "center",
+                    color: "#64748b",
                   }}
                 >
-                  {wo.id}
-                </td>
-                <td style={{ padding: "12px", fontWeight: 500 }}>{wo.asset}</td>
-                <td style={{ padding: "12px", color: "#475569" }}>
-                  {wo.issue}
-                </td>
-                <td style={{ padding: "12px" }}>{wo.assignee}</td>
-                <td style={{ padding: "12px" }}>
-                  <span
-                    style={{
-                      padding: "4px 8px",
-                      borderRadius: "999px",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      backgroundColor:
-                        wo.status === "IN_PROGRESS" ? "#fef3c7" : "#fee2e2",
-                      color:
-                        wo.status === "IN_PROGRESS" ? "#b45309" : "#b91c1c",
-                    }}
-                  >
-                    {wo.status}
-                  </span>
-                </td>
-                <td
-                  style={{
-                    padding: "12px",
-                    fontSize: "13px",
-                    color: wo.dueDate.includes("Quá hạn")
-                      ? "#dc2626"
-                      : "#64748b",
-                    fontWeight: wo.dueDate.includes("Quá hạn")
-                      ? "bold"
-                      : "normal",
-                  }}
-                >
-                  {wo.dueDate}
+                  Không có phiếu ưu tiên cao nào đang mở.
                 </td>
               </tr>
-            ))}
+            ) : (
+              urgentOrders.map((wo) => (
+                <tr
+                  key={wo.id}
+                  style={{
+                    borderBottom: "1px solid #f1f5f9",
+                    color: "#1e293b",
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: "12px",
+                      fontWeight: "bold",
+                      color: "#dc2626",
+                    }}
+                  >
+                    {wo.workOrderCode || wo.id.slice(0, 8)}
+                  </td>
+                  <td style={{ padding: "12px", fontWeight: 500 }}>
+                    {wo.asset
+                      ? `${wo.asset.assetCode || ""} - ${wo.asset.name || ""}`
+                      : "—"}
+                  </td>
+                  <td style={{ padding: "12px", color: "#475569" }}>
+                    {wo.title}
+                  </td>
+                  <td style={{ padding: "12px" }}>
+                    {wo.assignedTechnician?.fullName ||
+                      wo.assignedTechnician?.username ||
+                      "Chưa phân công"}
+                  </td>
+                  <td style={{ padding: "12px" }}>
+                    <span
+                      style={{
+                        padding: "4px 8px",
+                        borderRadius: "999px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        backgroundColor:
+                          wo.status === "IN_PROGRESS" ? "#fef3c7" : "#fee2e2",
+                        color:
+                          wo.status === "IN_PROGRESS" ? "#b45309" : "#b91c1c",
+                      }}
+                    >
+                      {wo.status}
+                    </span>
+                  </td>
+                  <td
+                    style={{
+                      padding: "12px",
+                      fontSize: "13px",
+                      color: "#64748b",
+                    }}
+                  >
+                    {wo.scheduledEndDate
+                      ? new Date(wo.scheduledEndDate).toLocaleDateString(
+                          "vi-VN",
+                        )
+                      : "—"}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

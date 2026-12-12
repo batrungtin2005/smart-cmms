@@ -63,7 +63,7 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
     try {
       await action();
     } on ApiException catch (e) {
-      if (e.statusCode == 401) {
+      if (mounted && e.statusCode == 401) {
         await widget.onSessionExpired?.call();
       }
       if (mounted) setState(() => _error = e.message);
@@ -333,7 +333,9 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
                                       !item.resolved &&
                                       item.status != 'SYNCED')
                                     TextButton(
-                                        onPressed: busy || widget.local.offline
+                                        onPressed: busy ||
+                                                widget.local.offline ||
+                                                _sync?.syncAvailable != true
                                             ? null
                                             : () => _resolve(item),
                                         child: const Text(
