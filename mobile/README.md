@@ -318,3 +318,9 @@ APK debug mới đã build; **5 bước Android 11/API 30 đạt** cho mất m�
 Các test offline dùng SQLite thật trên Windows qua dev dependency [sqflite_common_ffi](https://pub.dev/packages/sqflite_common_ffi); ứng dụng Android/iOS dùng plugin sqflite. Database `smart_cmms_offline_v1.db` nằm trong vùng riêng của app và được loại khỏi backup/transfer Android.
 
 Kiểm tra tự động mới: chạy `node mobile/tool/prepare_sync_fixture.mjs` tại gốc, sau đó trong `mobile/` chạy `flutter test test/work_order_sync_live_test.dart --dart-define=MOBILE_LIVE_SYNC=true`. Để kiểm tra APK trên giả lập, tại gốc chạy `node mobile/tool/verify_android_sync.mjs`. Mỗi lượt cần fixture mới. Script chỉ tắt mạng giả lập và bật lại khi xong; giữ lịch sử hàng đợi đã có. `verify_android_offline.mjs` là kịch bản cũ trước Sync API, không dùng để nghiệm thu bản mới.
+
+## Chủ Nhật 13/12 — kiểm tra demo từ dữ liệu sạch
+
+Nhánh `test/sv05-sunday-demo` từ develop `bbba308`. Dựng PostgreSQL/Redis/API và AVD riêng để kiểm tra mobile từ dữ liệu mới: seed 300 thiết bị, 60 phụ tùng, 1.000 công việc; hàng đợi app ban đầu rỗng. Giữ dữ liệu demo Thứ Bảy riêng.
+
+Đã đạt analyzer, **231 unit/widget test, 12 test Flutter HTTP/SQLite thật và 9 nhóm kiểm tra APK Android trên giả lập** đến CLOSED. Xem [cách mở môi trường Chủ Nhật](HUONG_DAN_CHU_NHAT.md) và [báo cáo kết quả/phạm vi kiểm tra](docs/SV05_SUNDAY_DEMO_2026-12-13.md).
