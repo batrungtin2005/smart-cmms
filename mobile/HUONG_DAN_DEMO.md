@@ -30,7 +30,8 @@ Lệnh này kiểm tra API và tạo 4 công việc `[SV05 DEMO ...]` trong data
 Bỏ qua nếu giả lập đã mở:
 
 ```powershell
-$qr = 'D:\Tuan3\mobile\build\verification\asset-qr-camera.png'
+$qr = 'D:\Tuan3\mobile\build\verification\saturday_20261212\asset-qr-camera.png'
+if (!(Test-Path -LiteralPath $qr)) { $qr = 'D:\Tuan3\mobile\build\verification\asset-qr-camera.png' }
 & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd smart_cmms_api_30_light -memory 1536 -cores 2 -no-snapshot -gpu swiftshader -feature -Vulkan -timezone Asia/Bangkok -camera-back "imagefile:$qr"
 ```
 
@@ -235,3 +236,7 @@ node mobile/tool/verify_android_sync.mjs
 ```
 
 Kết quả ở `mobile/build/verification/sync-live-report.json` và `sync-android-report.json`. Kịch bản Android chỉ dùng giả lập dự án, tạm tắt mạng giả lập và bật lại khi kết thúc.
+
+## Demo Chủ Nhật 13/12 từ dữ liệu sạch
+
+Xem [HUONG_DAN_CHU_NHAT.md](HUONG_DAN_CHU_NHAT.md) và [báo cáo SV05](docs/SV05_SUNDAY_DEMO_2026-12-13.md). Lượt này dùng API 3001, database cổng 5433 và AVD `emulator-5556` riêng; các bước API 3000 phía trên thuộc môi trường demo trước đó.
