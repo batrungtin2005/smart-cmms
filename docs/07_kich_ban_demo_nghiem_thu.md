@@ -1,0 +1,101 @@
+# KỊCH BẢN DEMO & NGHIỆM THU HỆ THỐNG SMART CMMS (DT05)
+
+Tài liệu hướng dẫn khởi chạy môi trường sạch và trình tự kiểm chứng 7 tiêu chí nghiệm thu của đề tài.
+
+---
+
+## 1. Khởi chạy hệ thống từ dữ liệu sạch
+
+1. Tạo file môi trường (nếu chưa có):
+```bash
+cp .env.example .env
+# PowerShell: Copy-Item .env.example .env
+```
+
+2. Khởi chạy PostgreSQL, pgAdmin và Redis bằng Docker:
+```bash
+docker compose up -d
+```
+
+3. Cài đặt thư viện (nếu mới clone):
+```bash
+npm ci
+```
+
+4. Khởi động Backend lần đầu để TypeORM tự tạo bảng và seed tài khoản `admin`:
+```bash
+npm run dev:backend
+```
+Kiểm tra log xuất hiện `Swagger API Documentation is available at: http://localhost:3000/api/docs`.
+
+5. Seed dữ liệu 300 thiết bị, 60 phụ tùng và 1.000 Work Orders:
+```bash
+cd backend && npm run seed:zentech && cd ..
+```
+- Linux/macOS/Git Bash:
+```bash
+docker exec -i smart_cmms_postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db < devops/seed/seed_1000_work_orders.sql
+```
+- Windows PowerShell:
+```powershell
+Get-Content devops\seed\seed_1000_work_orders.sql | docker exec -i smart_cmms_postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db
+```
+
+6. Khởi động Frontend Web:
+```bash
+npm run dev:frontend
+```
+Truy cập Web Portal tại `http://localhost:5173`.
+
+7. Chạy Mobile App Flutter (SV05):
+```bash
+cd mobile && flutter pub get && flutter run
+```
+*(Trên máy Android thật qua LAN, truyền `--dart-define=API_BASE_URL=http://<IP_MAY_TINH>:3000/api/v1`)*
+
+---
+
+## 2. Tài khoản đăng nhập kiểm thử
+
+| Vai trò | Username | Mật khẩu | Phạm vi sử dụng |
+|---|---|---|---|
+| **Admin** | `admin` | `Admin@123456` | Toàn quyền hệ thống Web (`Users`, `Assets`, `Parts`, `WorkOrders`, `Schedules`, `Reports`) |
+| **Quản lý bảo trì** | `quanly01` | `Test@123` | Điều phối Work Order, duyệt vật tư, tạo lịch PM, xem Dashboard MTTR/MTBF |
+| **Kỹ thuật viên** | `ktv01` | `Test@123` | Đăng nhập Mobile App, quét QR, nhận phiếu việc và đồng bộ offline |
+
+---
+
+## 3. Trình tự kiểm chứng 7 tiêu chí nghiệm thu
+
+1. **300 thiết bị & Mã QR:**
+   - Đăng nhập Web bằng tài khoản `admin` $\to$ mở mục **Quản lý Tài sản** (`/assets`).
+   - Kiểm tra tổng số `300` thiết bị, thử lọc theo cây vị trí phân xưởng, tìm mã `AST-001`, mở chi tiết xem lịch sử bảo trì và bấm **Mã QR** để hiển thị tem nhãn in.
+
+2. **1.000 Work Orders:**
+   - Mở mục **Work Orders** (`/work-orders`), kiểm tra danh sách phân trang `1.000` phiếu, lọc theo trạng thái (`OPEN`, `ASSIGNED`, `IN_PROGRESS`, `COMPLETED`, `CLOSED`).
+   - Tạo mới 1 phiếu, gán cho `ktv01`, kiểm tra chuyển trạng thái hợp lệ theo quy trình.
+
+3. **3 kiểu lịch bảo dưỡng phòng ngừa (PM):**
+   - Mở mục **Lịch bảo dưỡng** (`/schedules`).
+   - Kiểm tra 3 loại lịch: theo chu kỳ thời gian (`TIME_BASED`), theo số giờ vận hành (`USAGE_BASED`), và theo ngưỡng thông số (`CONDITION_BASED`).
+   - Nhập chỉ số vận hành vượt ngưỡng (ví dụ nhiệt độ/độ rung hoặc giờ chạy máy) để kiểm tra hệ thống tự động sinh Work Order.
+
+4. **Đồng bộ Offline / Online trên Mobile:**
+   - Đăng nhập Mobile App bằng tài khoản `ktv01` khi đang có mạng để đồng bộ dữ liệu thiết bị và phiếu việc về bộ nhớ cục bộ.
+   - Tắt Wi-Fi / 4G trên điện thoại $\to$ quét mã QR máy nén khí $\to$ ghi nhận thay phụ tùng và hoàn thành công việc $\to$ kiểm tra thao tác nằm trong hàng đợi `Sync Queue`.
+   - Bật lại mạng $\to$ bấm đồng bộ (hoặc để tự đồng bộ) và kiểm tra phiếu việc trên Web cập nhật trạng thái `COMPLETED`.
+
+5. **Xử lý xung đột tồn kho:**
+   - Khi Mobile đang mất mạng, tạo thao tác xuất món phụ tùng chỉ còn tồn kho ít; đồng thời trên Web (`quanly01`) xuất hết số lượng tồn kho của phụ tùng đó.
+   - Bật lại mạng trên Mobile $\to$ Backend từ chối trừ âm kho và trả về trạng thái `CONFLICT`; màn hình `Sync Queue` trên Mobile hiển thị rõ lý do xung đột kèm tùy chọn thử lại hoặc hủy thao tác.
+
+6. **Đo lường MTTR & MTBF:**
+   - Mở **Dashboard** (`/`) và **Báo cáo** (`/reports`) trên Web.
+   - Đối chiếu chỉ số MTTR, MTBF, biểu đồ phân bổ tình trạng thiết bị và mức độ ưu tiên; xuất file báo cáo CSV từ trang Báo cáo.
+
+7. **CI/CD & Kiểm thử tự động:**
+   - Kiểm tra tab **Actions** trên GitHub cho thấy workflow `Smart CMMS CI Pipeline` chạy pass kiểm thử Backend (unit + PostgreSQL integration), build Backend/Frontend và kiểm tra tương thích schema.
+   - Chạy kiểm thử cục bộ:
+     - Backend: `npm --prefix backend test`
+     - Frontend: `npm --prefix frontend test`
+     - Mobile: `cd mobile && flutter test`

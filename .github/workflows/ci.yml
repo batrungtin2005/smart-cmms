@@ -57,6 +57,9 @@ jobs:
         working-directory: backend
         run: npm run build
 
+      - name: Verify production entry point
+        run: test -f backend/dist/main.js
+
       - name: Verify SQL and entity compatibility
         run: node backend/src/database/verify-schema.cjs
 

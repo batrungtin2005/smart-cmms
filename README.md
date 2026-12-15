@@ -54,12 +54,14 @@ smart-cmms/
 │   └── pubspec.yaml
 ├── devops/                      # Tài liệu & kịch bản kiểm thử, Docker, CI/CD
 ├── docs/                        # Tài liệu nghiệp vụ & kỹ thuật
+│   ├── 00_srs_dac_ta_yeu_cau.md # Đặc tả yêu cầu phần mềm (SRS)
 │   ├── 01_phan_cong_nhiem_vu.md # Phân công chi tiết từng tuần & RACI Matrix
 │   ├── 02_kien_truc_va_database.md # Thiết kế 10 bảng Database chuẩn & Workflow
 │   ├── 03_quy_trinh_git_va_pr.md# Quy tắc nhánh & Pull Request review
 │   ├── 04_huong_dan_cai_dat.md  # Cẩm nang cài đặt chi tiết cho từng máy
 │   ├── 05_quy_tac_lam_viec_nhom.md # Quy tắc làm việc nhóm, họp, deadline & chế tài
-│   └── 06_ke_hoach_task_tuan_6_theo_ngay.md # Kế hoạch công việc tuần 6 (07/12 - 13/12)
+│   ├── 06_ke_hoach_task_tuan_6_theo_ngay.md # Kế hoạch công việc tuần 6 (07/12 - 13/12)
+│   └── 07_kich_ban_demo_nghiem_thu.md # Hướng dẫn khởi chạy và kịch bản demo nghiệm thu
 ├── docker-compose.yml           # Khởi chạy PostgreSQL 16, pgAdmin và Redis
 ├── .env.example                 # Mẫu cấu hình môi trường chuẩn
 └── .github/workflows/ci.yml     # Tự động hóa CI/CD kiểm thử và build
@@ -76,6 +78,10 @@ smart-cmms/
 2. **Khởi động Backend API (Cổng 3000):**
    ```bash
    cd backend && npm install && npm run start:dev
+   ```
+   *Chạy bản Production (`dist/main.js`):*
+   ```bash
+   cd backend && npm run build && npm run start:prod
    ```
    *Truy cập Swagger API:* `http://localhost:3000/api/docs`
 3. **Khởi động Frontend Web (Cổng 5173):**
