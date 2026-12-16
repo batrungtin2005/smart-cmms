@@ -35,13 +35,14 @@ Hệ thống bao gồm 3 phân hệ liên kết chặt chẽ:
 
 ## 2. CÁC TÁC NHÂN THAM GIA HỆ THỐNG (ACTORS & ROLES)
 
-Hệ thống phân định ranh giới trách nhiệm rõ ràng thông qua 3 tác nhân chính:
+Hệ thống phân định ranh giới trách nhiệm rõ ràng thông qua 4 tác nhân chính:
 
 | Tác nhân (Actor) | Nền tảng sử dụng | Trách nhiệm và quyền hạn chính |
 |---|---|---|
 | **1. Quản trị viên (Admin)** | Web Portal | - Quản lý tài khoản toàn bộ nhân sự (CRUD Users), kích hoạt/khóa tài khoản.<br>- Phân bổ vai trò (Roles) trong nhà máy.<br>- Quản lý cấu trúc cây vị trí/phân xưởng (Locations). |
-| **2. Quản lý Bảo trì (Maintenance Manager)** | Web Portal | - Quản lý hồ sơ 300 thiết bị (Assets) và sinh/in mã QR.<br>- Tiếp nhận báo hỏng, khởi tạo và phân công phiếu công việc (Work Order) cho kỹ thuật viên phù hợp.<br>- Thiết lập cấu hình 3 kiểu lịch bảo dưỡng định kỳ.<br>- Quản lý danh mục phụ tùng, định mức tồn kho tối thiểu.<br>- Nghiệm thu kết quả sửa chữa và đóng phiếu (Close Work Order).<br>- Theo dõi Dashboard KPI: MTTR, MTBF, tỷ lệ hoàn thành công việc. |
+| **2. Quản lý Bảo trì (Maintenance Manager)** | Web Portal | - Quản lý hồ sơ 300 thiết bị (Assets) và sinh/in mã QR.<br>- Tiếp nhận báo hỏng, khởi tạo và phân công phiếu công việc (Work Order) cho kỹ thuật viên phù hợp.<br>- Thiết lập cấu hình 3 kiểu lịch bảo dưỡng định kỳ.<br>- Theo dõi danh mục phụ tùng, định mức tồn kho tối thiểu.<br>- Nghiệm thu kết quả sửa chữa và đóng phiếu (Close Work Order).<br>- Theo dõi Dashboard KPI: MTTR, MTBF, tỷ lệ hoàn thành công việc. |
 | **3. Kỹ thuật viên (Technician)** | Mobile App | - Đăng nhập tài khoản cá nhân trên ứng dụng di động.<br>- Quét mã QR dán trên máy để truy xuất hồ sơ lý lịch thiết bị.<br>- Nhận thông báo phiếu việc được giao, bấm "Bắt đầu sửa" (`IN_PROGRESS`).<br>- Ghi nhận vật tư phụ tùng thay thế và báo cáo hoàn thành (`COMPLETED`).<br>- Thao tác ngoại tuyến mượt mà khi mất sóng 4G/WiFi; dữ liệu tự động gửi lên server khi có mạng lại. |
+| **4. Thủ kho (Warehouse Keeper)** | Web Portal | - Quản lý danh mục phụ tùng, định mức BOM và lịch sử xuất/nhập kho.<br>- Kiểm tra và duyệt hoặc từ chối các yêu cầu xuất vật tư (`material-requests`) từ Kỹ thuật viên.<br>- Đảm bảo tồn kho thực tế chính xác, không âm kho. |
 
 ---
 
@@ -65,7 +66,7 @@ Hệ thống được chia thành 7 nhóm yêu cầu chức năng cốt lõi:
 ### FR-01: Xác thực & Quản trị người dùng (Authentication & RBAC)
 * **FR-01.1:** Cho phép người dùng đăng nhập hệ thống bằng `username`/`email` và mật khẩu. Mật khẩu bắt buộc được mã hóa một chiều bằng giải thuật `bcrypt`.
 * **FR-01.2:** Hệ thống cấp phát mã thông báo JSON Web Token (JWT) có thời hạn sử dụng để bảo vệ toàn bộ API riêng tư.
-* **FR-01.3:** Kiểm soát truy cập dựa trên vai trò (Role-Based Access Control - RBAC). Người dùng chỉ được phép gọi API và mở các màn hình phù hợp với vai trò được cấp (`ADMIN`, `MAINTENANCE_MANAGER`, `TECHNICIAN`).
+* **FR-01.3:** Kiểm soát truy cập dựa trên vai trò (Role-Based Access Control - RBAC). Người dùng chỉ được phép gọi API và mở các màn hình phù hợp với vai trò được cấp (`ADMIN`, `MAINTENANCE_MANAGER`, `TECHNICIAN`, `WAREHOUSE_KEEPER`).
 * **FR-01.4:** API xem thông tin cá nhân hiện tại (`GET /api/v1/auth/me`).
 
 ### FR-02: Quản lý Vị trí & Thiết bị (Locations & Assets)
