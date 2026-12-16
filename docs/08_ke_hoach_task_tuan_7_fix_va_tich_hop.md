@@ -23,9 +23,9 @@ Mục tiêu tuần tới Chủ Nhật (20/12/2026): Hoàn tất vá toàn bộ l
 |---|:---:|:---:|---|
 | **SV01 – Ba Trung Tin (Lead)** | 3 PRs | 6–8 *(+23 merge PR)* | Thêm `vitest` vào CI; Unit test `AuthController` & `HttpExceptionFilter`; Cập nhật tài liệu demo; Review & merge toàn bộ PR lên `develop` / `main` |
 | **SV02 – Lê Đức Thiện (BE Asset)** | 3 PRs | 8–10 | Unit test `AssetsController` & `LocationsController`; Unit test `PartTransactionsService`; Kiểm tra `getQrCodeData` / `scan-qr` và hỗ trợ fix DTO |
-| **SV03 – Mai Văn Hào (BE WO/Sync)** | 3 PRs | 8–10 | Unit test `MaterialRequestsService`; Unit test `SchedulesService`; Hỗ trợ kiểm thử tích hợp `Login`, `WorkOrders`, `Reports` |
+| **SV03 – Mai Văn Hào (BE WO/Sync)** | 3 PRs | 8–10 | Unit test `MaterialRequestsService`; Unit test `ReadingsService` & `SchedulesController`; Hỗ trợ kiểm thử tích hợp `Login`, `WorkOrders`, `Reports` |
 | **SV04 – Nguyễn Hoàng Bảo (FE Web)** | **8 PRs** | **20–24** | **Vá 7 lỗi tích hợp API thật ở Frontend** (`Login.tsx`, `Users.tsx`, `Layout.tsx`, `Dashboard.tsx`, `Reports.tsx`, `WorkOrders.tsx`, `Schedules.tsx`), sửa mock `Filters.test.tsx`, thêm unit test các trang còn thiếu & hoàn thiện CRUD trạng thái |
-| **SV05 – Bùi Trọng Huy (Mobile)** | 3 PRs | 6–8 | Bổ sung test offline cache phụ tùng & `material-requests`; Xử lý pull-to-refresh + edge-case `SyncQueuePage`; Sửa cảnh báo `flutter analyze` |
+| **SV05 – Bùi Trọng Huy (Mobile)** | 3 PRs | 6–8 | Bổ sung widget test `LoginScreen` & `AssetLookupPage`; Bổ sung test offline cache phụ tùng & `material-requests`; Test liên thông Web Admin $\leftrightarrow$ Backend $\leftrightarrow$ Mobile qua LAN & cập nhật báo cáo |
 | **SV06 – Đỗ Hoàng Anh (QA/DevOps)** | 3 PRs | 8–10 | Thêm job `mobile-checks` (`flutter test`) vào CI; Tạo script `setup-demo.ps1` / `.sh`; Chạy kiểm thử toàn bộ Web–Backend sau khi SV04 vá lỗi và cập nhật `03_test_report.md` |
 | **TỔNG TOÀN NHÓM** | **23 PRs** | **~56–70 code + ~23 merge (~79–93 commits)** | **Đạt chỉ tiêu >= 70 commits trước 23:59 Chủ Nhật 20/12** |
 
@@ -82,7 +82,7 @@ Mục tiêu tuần tới Chủ Nhật (20/12/2026): Hoàn tất vá toàn bộ l
 - **SV03 (BE WO/Sync):**
   - Nhánh `test/sv03-material-requests-spec`: Viết `material-requests.service.spec.ts` (tạo phiếu yêu cầu, `approve` trừ kho, `reject`, `cancel`).
 - **SV05 (Mobile):**
-  - Nhánh `ci/sv05-flutter-analyze-fixes`: Chạy `flutter analyze`, dọn sạch toàn bộ warning/info lint trong `mobile/lib` và `mobile/test`.
+  - Nhánh `test/sv05-login-lookup-widget-tests`: Bổ sung widget test cho `LoginScreen` và `AssetLookupPage` (validation form, thông báo lỗi đăng nhập, quét/nhập mã thủ công).
 - **SV06 (QA/DevOps):**
   - Nhánh `ci/sv06-add-flutter-ci-job`: Thêm job `mobile-checks` (`flutter analyze`, `flutter test`) vào `.github/workflows/ci.yml`.
 
@@ -100,7 +100,7 @@ Mục tiêu tuần tới Chủ Nhật (20/12/2026): Hoàn tất vá toàn bộ l
 - **SV02 (BE Asset):**
   - Nhánh `test/sv02-part-transactions-spec`: Viết `part-transactions.service.spec.ts` (nhập kho, xuất kho, xuất cho Work Order, khóa giao dịch chống âm kho).
 - **SV03 (BE WO/Sync):**
-  - Nhánh `test/sv03-schedules-service-spec`: Viết `schedules.service.spec.ts` (`create`, `update`, `activation`, xung đột `expectedRevision`, phân trang `list`/`due`).
+  - Nhánh `test/sv03-readings-schedules-spec`: Viết `readings.service.spec.ts` (`manual`, `preview`, `confirm`, `correct`) và `schedules.controller.spec.ts` (hoặc bổ sung test `create`/`update`/`activation` vào `schedules.service.spec.ts`).
 - **SV05 (Mobile):**
   - Nhánh `test/sv05-offline-parts-cache`: Viết thêm unit test cho offline cache phụ tùng và luồng tạo/hủy `material-requests`.
 - **SV06 (QA/DevOps):**
@@ -118,7 +118,7 @@ Mục tiêu tuần tới Chủ Nhật (20/12/2026): Hoàn tất vá toàn bộ l
 - **SV03 (BE WO/Sync):**
   - Nhánh `fix/sv03-e2e-integration-fixes`: Kiểm thử luồng tạo phiếu $\to$ giao việc $\to$ Mobile sync $\to$ nghiệm thu $\to$ cập nhật MTTR/MTBF; bổ sung test case hoặc fix lỗi phát sinh từ QA.
 - **SV05 (Mobile):**
-  - Nhánh `feat/sv05-refresh-and-sync-summary`: Thêm pull-to-refresh ở danh sách Work Orders và bổ sung widget test kiểm tra tổng hợp số lượng `SYNCED`/`CONFLICT` trên `SyncQueuePage`.
+  - Nhánh `test/sv05-web-mobile-e2e-demo`: Chạy kiểm thử liên thông thực tế luồng Web Admin (đã sửa lỗi SV04) $\leftrightarrow$ Backend $\leftrightarrow$ Mobile APK qua LAN (Web tạo & giao phiếu $\to$ Mobile nhận/yêu cầu vật tư/hoàn thành offline $\to$ Web duyệt kho & nghiệm thu `CLOSED`); cập nhật báo cáo kết quả vào `mobile/docs/`.
 - **SV06 (QA/DevOps):**
   - Chạy kiểm thử toàn diện Web + Backend + Mobile trên dữ liệu 300 máy & 1.000 Work Orders sau khi SV04 merge xong các PR sửa lỗi; tạo GitHub Issue cho từng lỗi phát sinh (nếu có).
 - **SV01 (Leader):**
@@ -134,3 +134,4 @@ Mục tiêu tuần tới Chủ Nhật (20/12/2026): Hoàn tất vá toàn bộ l
   - Nhánh `docs/sv01-defense-checklist-update`: Cập nhật lại các ghi chú chạy thực tế (tài khoản đăng nhập bằng `username` hoặc `email`, luồng test Web–Mobile) vào `docs/07_kich_ban_demo_nghiem_thu.md`.
   - Review và merge toàn bộ PR ngày Thứ 7–Chủ Nhật vào `develop`.
   - Tạo PR từ `develop` sang `main`, xác nhận CI xanh toàn bộ job (`backend-checks`, `frontend-checks`, `mobile-checks`) và cập nhật tag release.
+
