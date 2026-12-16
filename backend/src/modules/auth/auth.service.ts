@@ -43,6 +43,7 @@ export class AuthService implements OnApplicationBootstrap {
         { name: 'ADMIN', description: 'Quản trị hệ thống' },
         { name: 'MAINTENANCE_MANAGER', description: 'Quản lý bảo trì' },
         { name: 'TECHNICIAN', description: 'Kỹ thuật viên hiện trường' },
+        { name: 'WAREHOUSE_KEEPER', description: 'Thủ kho' },
       ];
 
       for (const roleData of defaultRoles) {
