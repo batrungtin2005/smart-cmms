@@ -61,7 +61,8 @@ smart-cmms/
 │   ├── 04_huong_dan_cai_dat.md  # Cẩm nang cài đặt chi tiết cho từng máy
 │   ├── 05_quy_tac_lam_viec_nhom.md # Quy tắc làm việc nhóm, họp, deadline & chế tài
 │   ├── 06_ke_hoach_task_tuan_6_theo_ngay.md # Kế hoạch công việc tuần 6 (07/12 - 13/12)
-│   └── 07_kich_ban_demo_nghiem_thu.md # Hướng dẫn khởi chạy và kịch bản demo nghiệm thu
+│   ├── 07_kich_ban_demo_nghiem_thu.md # Hướng dẫn khởi chạy và kịch bản demo nghiệm thu
+│   └── 08_ke_hoach_task_tuan_7_fix_va_tich_hop.md # Kế hoạch tuần 7: vá lỗi Frontend, test & tích hợp (17/12 - 20/12)
 ├── docker-compose.yml           # Khởi chạy PostgreSQL 16, pgAdmin và Redis
 ├── .env.example                 # Mẫu cấu hình môi trường chuẩn
 └── .github/workflows/ci.yml     # Tự động hóa CI/CD kiểm thử và build
