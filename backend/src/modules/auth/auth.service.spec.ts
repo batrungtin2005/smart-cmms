@@ -83,6 +83,7 @@ describe('AuthService', () => {
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(adminRole);
       userRepo.findOne.mockResolvedValueOnce(null);
       (bcrypt.genSalt as jest.Mock).mockResolvedValueOnce('salt');
@@ -90,7 +91,7 @@ describe('AuthService', () => {
 
       await service.seedDefaultRolesAndAdmin();
 
-      expect(roleRepo.save).toHaveBeenCalledTimes(3);
+      expect(roleRepo.save).toHaveBeenCalledTimes(4);
       expect(bcrypt.hash).toHaveBeenCalledWith('Admin@123456', 'salt');
       expect(userRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
