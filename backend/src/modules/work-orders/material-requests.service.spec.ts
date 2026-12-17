@@ -6,11 +6,16 @@ import {
 } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
 import { Part } from "../parts/entities/part.entity";
+import {
+  PartTransaction,
+  TransactionType,
+} from "../parts/entities/part-transaction.entity";
 import { MaterialRequestItem } from "./entities/material-request-item.entity";
 import {
   MaterialRequest,
   MaterialRequestStatus,
 } from "./entities/material-request.entity";
+import { WorkOrder } from "./entities/work-order.entity";
 import { WorkOrderStatus } from "./entities/work-order.enums";
 import { MaterialRequestsService } from "./material-requests.service";
 
@@ -135,5 +140,169 @@ describe("MaterialRequestsService.create", () => {
       service.create(order.id, { items: [item, missing] }, technician),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(manager.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("MaterialRequestsService.resolve", () => {
+  const keeper = { id: "keeper", role: { name: "WAREHOUSE_KEEPER" } };
+  const technician = { id: "tech", role: { name: "TECHNICIAN" } };
+
+  function setup() {
+    const order = {
+      id: "wo",
+      assignedTechnicianId: technician.id,
+      status: WorkOrderStatus.IN_PROGRESS,
+    };
+    const request = Object.assign(new MaterialRequest(), {
+      id: "mr",
+      workOrderId: order.id,
+      requestedById: technician.id,
+      status: MaterialRequestStatus.PENDING,
+    });
+    const part = {
+      id: "bearing",
+      isActive: true,
+      currentStock: 5,
+      unitPrice: "12.35",
+    };
+    const item = Object.assign(new MaterialRequestItem(), {
+      requestId: request.id,
+      partId: part.id,
+      quantity: 3,
+    });
+    const manager = {
+      findOneBy: jest.fn().mockResolvedValue({ ...request }),
+      findOne: jest.fn(async (entity) => {
+        if (entity === WorkOrder) return order;
+        if (entity === MaterialRequest) return request;
+        if (entity === Part) return part;
+        throw new Error("Unexpected entity");
+      }),
+      find: jest.fn().mockResolvedValue([item]),
+      create: jest.fn((_entity, data) => data),
+      update: jest.fn(),
+      save: jest.fn(async (entity, data) =>
+        entity === PartTransaction ? { ...data, id: "tx" } : data,
+      ),
+      query: jest.fn().mockResolvedValue([[], 1]),
+    };
+    const service = new MaterialRequestsService({
+      transaction: (work) => work(manager),
+    } as unknown as DataSource);
+    jest.spyOn(service, "detail").mockImplementation(async () => ({
+      ...request,
+      items: [item],
+    }));
+    return { service, manager, request, order, part };
+  }
+
+  describe("approve", () => {
+    it.each([
+      { status: WorkOrderStatus.IN_PROGRESS, stock: 5, remaining: 2 },
+      { status: WorkOrderStatus.ON_HOLD, stock: 3, remaining: 0 },
+    ])(
+      "issues stock once on $status and records its price and cost",
+      async ({ status, stock, remaining }) => {
+        const { service, manager, order, part } = setup();
+        order.status = status;
+        part.currentStock = stock;
+        await service.resolve("mr", "approve", keeper);
+
+        expect(manager.update).toHaveBeenCalledTimes(1);
+        expect(manager.update).toHaveBeenCalledWith(Part, part.id, {
+          currentStock: remaining,
+        });
+        expect(manager.save).toHaveBeenCalledWith(
+          PartTransaction,
+          expect.objectContaining({
+            partId: part.id,
+            workOrderId: order.id,
+            transactionType: TransactionType.EXPORT,
+            stockBefore: stock,
+            stockAfter: remaining,
+            quantity: 3,
+            unitPrice: "12.35",
+            referenceCode: "MR-mr",
+            performedById: keeper.id,
+          }),
+        );
+        expect(manager.save).toHaveBeenCalledWith(
+          MaterialRequestItem,
+          expect.objectContaining({
+            transactionId: "tx",
+            unitPrice: "12.35",
+            requestId: "mr",
+            partId: part.id,
+          }),
+        );
+        expect(manager.query).toHaveBeenCalledWith(
+          expect.stringMatching(/INSERT INTO work_order_parts/i),
+          [order.id, part.id, 3, "12.35"],
+        );
+        expect(manager.query).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /UPDATE work_orders.*actual_cost_parts.*total_actual_cost/is,
+          ),
+          [order.id],
+        );
+        expect(manager.save).toHaveBeenCalledWith(
+          MaterialRequest,
+          expect.objectContaining({
+            status: MaterialRequestStatus.APPROVED,
+            resolvedById: keeper.id,
+            resolvedAt: expect.any(Date),
+          }),
+        );
+      },
+    );
+
+    it.each([
+      { isActive: true, currentStock: 2 },
+      { isActive: false, currentStock: 5 },
+    ])("refuses unavailable stock %j before writing", async (values) => {
+      const { service, manager, part } = setup();
+      Object.assign(part, values);
+      await expect(
+        service.resolve("mr", "approve", keeper),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.query).not.toHaveBeenCalled();
+    });
+
+    it("rechecks the locked request when another approval wins the race", async () => {
+      const { service, manager, request } = setup();
+      // The initial lookup still sees PENDING, but the locked row has changed.
+      request.status = MaterialRequestStatus.APPROVED;
+      await expect(
+        service.resolve("mr", "approve", keeper),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.query).not.toHaveBeenCalled();
+    });
+
+    it("blocks issue after reassignment to another technician", async () => {
+      const { service, manager, order } = setup();
+      order.assignedTechnicianId = "replacement";
+      await expect(
+        service.resolve("mr", "approve", keeper),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it("does not mark a request approved if the work order cost exceeds its limit", async () => {
+      const { service, manager, request } = setup();
+      manager.query.mockResolvedValueOnce([]).mockResolvedValueOnce([[], 0]);
+      await expect(
+        service.resolve("mr", "approve", keeper),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(request.status).toBe(MaterialRequestStatus.PENDING);
+      expect(manager.save).not.toHaveBeenCalledWith(
+        MaterialRequest,
+        expect.anything(),
+      );
+    });
   });
 });
