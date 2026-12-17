@@ -6,6 +6,7 @@ import Dashboard from "./pages/Dashboard";
 import Users from "./pages/Users";
 import Assets from "./pages/Assets";
 import Parts from "./pages/Parts";
+import MaterialRequests from "./pages/MaterialRequests";
 import WorkOrders from "./pages/WorkOrders";
 import Schedules from "./pages/Schedules";
 import Reports from "./pages/Reports";
@@ -21,6 +22,7 @@ export default function App() {
             <Route path="users" element={<Users />} />
             <Route path="assets" element={<Assets />} />
             <Route path="parts" element={<Parts />} />
+            <Route path="material-requests" element={<MaterialRequests />} />
             <Route path="work-orders" element={<WorkOrders />} />
             <Route path="schedules" element={<Schedules />} />
             <Route path="reports" element={<Reports />} />

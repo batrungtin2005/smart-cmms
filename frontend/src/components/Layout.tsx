@@ -12,6 +12,7 @@ import {
   Bell,
   CheckCheck,
   AlertTriangle,
+  PackageCheck,
 } from "lucide-react";
 import apiClient from "../services/api-client";
 
@@ -158,6 +159,12 @@ export default function Layout() {
       path: "/parts",
       label: "Quản lý Phụ tùng",
       icon: Wrench,
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
+    },
+    {
+      path: "/material-requests",
+      label: "Yêu cầu Vật tư",
+      icon: PackageCheck,
       roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
