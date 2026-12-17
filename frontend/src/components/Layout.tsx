@@ -12,6 +12,7 @@ import {
   Bell,
   CheckCheck,
   AlertTriangle,
+  PackageCheck,
 } from "lucide-react";
 import apiClient from "../services/api-client";
 
@@ -146,7 +147,7 @@ export default function Layout() {
       path: "/",
       label: "Dashboard",
       icon: LayoutDashboard,
-      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN"],
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
       path: "/assets",
@@ -158,13 +159,19 @@ export default function Layout() {
       path: "/parts",
       label: "Quản lý Phụ tùng",
       icon: Wrench,
-      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN"],
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
+    },
+    {
+      path: "/material-requests",
+      label: "Yêu cầu Vật tư",
+      icon: PackageCheck,
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
       path: "/work-orders",
       label: "Work Orders",
       icon: ClipboardList,
-      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN"],
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
       path: "/schedules",
