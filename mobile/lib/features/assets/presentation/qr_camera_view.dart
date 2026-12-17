@@ -131,7 +131,7 @@ class CameraFailureView extends StatelessWidget {
   Widget build(BuildContext context) => ColoredBox(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         child: Center(
-            child: Padding(
+            child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.no_photography_outlined, size: 36),

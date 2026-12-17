@@ -364,3 +364,7 @@ Kiểm tra tự động mới: chạy `node mobile/tool/prepare_sync_fixture.mjs
 Nhánh `test/sv05-sunday-demo` từ develop `bbba308`. Dựng PostgreSQL/Redis/API và AVD riêng để kiểm tra mobile từ dữ liệu mới: seed 300 thiết bị, 60 phụ tùng, 1.000 công việc; hàng đợi app ban đầu rỗng. Giữ dữ liệu demo Thứ Bảy riêng.
 
 Đã đạt analyzer, **231 unit/widget test, 12 test Flutter HTTP/SQLite thật và 9 nhóm kiểm tra APK Android trên giả lập** đến CLOSED. Xem [cách mở môi trường Chủ Nhật](HUONG_DAN_CHU_NHAT.md) và [báo cáo kết quả/phạm vi kiểm tra](docs/SV05_SUNDAY_DEMO_2026-12-13.md).
+
+## Thứ Năm 17/12 — widget test tuần 7
+
+Bổ sung **40 widget test** cho đăng nhập và tra cứu tài sản; sửa tràn hướng dẫn quyền camera trên màn hình nhỏ/chữ 150%. Analyzer sạch, **271 test đạt**, 4 bộ live opt-in được bỏ qua; lượt này dùng dữ liệu/camera mô phỏng. Xem [kết quả, ảnh render và cách chia hai lần đẩy](docs/SV05_WEEK7_WIDGETS_2026-12-17.md).
