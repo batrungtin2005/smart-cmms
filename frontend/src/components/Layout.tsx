@@ -146,7 +146,7 @@ export default function Layout() {
       path: "/",
       label: "Dashboard",
       icon: LayoutDashboard,
-      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN"],
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
       path: "/assets",
@@ -158,13 +158,13 @@ export default function Layout() {
       path: "/parts",
       label: "Quản lý Phụ tùng",
       icon: Wrench,
-      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN"],
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
       path: "/work-orders",
       label: "Work Orders",
       icon: ClipboardList,
-      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN"],
+      roles: ["ADMIN", "MAINTENANCE_MANAGER", "TECHNICIAN", "WAREHOUSE_KEEPER"],
     },
     {
       path: "/schedules",
