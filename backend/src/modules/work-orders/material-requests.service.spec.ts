@@ -305,4 +305,83 @@ describe("MaterialRequestsService.resolve", () => {
       );
     });
   });
+
+  describe.each([
+    {
+      action: "reject" as const,
+      actor: keeper,
+      status: MaterialRequestStatus.REJECTED,
+    },
+    {
+      action: "cancel" as const,
+      actor: technician,
+      status: MaterialRequestStatus.CANCELLED,
+    },
+  ])("$action", ({ action, actor, status }) => {
+    it("records the decision and trimmed reason without issuing stock", async () => {
+      const { service, manager } = setup();
+      await service.resolve("mr", action, actor, "  Wrong bearing size  ");
+
+      expect(manager.save).toHaveBeenCalledTimes(1);
+      expect(manager.save).toHaveBeenCalledWith(
+        MaterialRequest,
+        expect.objectContaining({
+          id: "mr",
+          status,
+          resolvedById: actor.id,
+          resolvedAt: expect.any(Date),
+          resolutionReason: "Wrong bearing size",
+        }),
+      );
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(manager.query).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { kind: "missing", reason: undefined },
+      { kind: "blank", reason: "   " },
+      { kind: "too long", reason: "x".repeat(1001) },
+    ])("rejects a $kind reason", async ({ reason }) => {
+      const { service, manager } = setup();
+      await expect(
+        service.resolve("mr", action, actor, reason),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it("cannot overwrite an approval made while waiting for the lock", async () => {
+      const { service, manager, request } = setup();
+      request.status = MaterialRequestStatus.APPROVED;
+      await expect(
+        service.resolve("mr", action, actor, "Wrong size"),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    { action: "reject" as const, actor: technician },
+    { action: "approve" as const, actor: technician },
+    { action: "cancel" as const, actor: keeper },
+  ])(
+    "forbids $actor.role.name from using $action",
+    async ({ action, actor }) => {
+      const { service, manager } = setup();
+      await expect(
+        service.resolve("mr", action, actor, "Wrong size"),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("hides another technician's request when attempting to cancel it", async () => {
+    const { service, manager } = setup();
+    const other = { ...technician, id: "other-tech" };
+    await expect(
+      service.resolve("mr", "cancel", other, "Wrong size"),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(manager.save).not.toHaveBeenCalled();
+  });
 });
