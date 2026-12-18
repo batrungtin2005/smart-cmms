@@ -12,7 +12,9 @@ import {
   AssetReading,
   AssetReadingSubmission,
 } from "./entities/asset-reading.entity";
+import { ReadingImport } from "./entities/reading-import.entity";
 import { ScheduleTrigger } from "./entities/schedule-trigger.entity";
+import * as excel from "./excel-readings";
 import { ReadingsService } from "./readings.service";
 import { ScheduleEngine } from "./schedule-engine.service";
 
@@ -54,6 +56,12 @@ function setup() {
     where: jest.fn().mockReturnThis(),
     getMany: jest.fn().mockResolvedValue([]),
   };
+  const importAssets = {
+    where: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    setLock: jest.fn().mockReturnThis(),
+    getMany: jest.fn().mockResolvedValue([asset]),
+  };
   const dbManager = {
     query: jest.fn(),
     existsBy: jest.fn().mockResolvedValue(true),
@@ -61,6 +69,7 @@ function setup() {
       createQueryBuilder: () => {
         if (entity === WorkOrder) return openOrder;
         if (entity === ScheduleTrigger) return triggers;
+        if (entity === Asset) return importAssets;
         throw new Error("Unexpected repository");
       },
     })),
@@ -283,5 +292,237 @@ describe("ReadingsService.correct", () => {
     ).rejects.toBeInstanceOf(error);
     expect(dbManager.update).not.toHaveBeenCalled();
     expect(dbManager.save).not.toHaveBeenCalled();
+  });
+});
+
+const row = {
+  row: 2,
+  assetCode: "A-1",
+  measuredAt: input.measuredAt,
+  temperature: 82.5,
+  vibration: 0,
+};
+
+function previewBatch() {
+  return Object.assign(new ReadingImport(), {
+    id: "batch",
+    createdById: manager.id,
+    rows: [row],
+    status: "PREVIEW",
+    errors: [],
+    expiresAt: new Date(Date.now() + 3600000),
+    evaluationStatus: "NOT_STARTED",
+  });
+}
+
+describe("ReadingsService.preview", () => {
+  const file = Buffer.from("workbook");
+  const filename = "readings.xlsx";
+  // The Excel parser has its own workbook tests. Exercise the import workflow here.
+  beforeEach(() => {
+    jest
+      .spyOn(excel, "parseReadingsExcel")
+      .mockResolvedValue({ rows: [row], errors: [] });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("stores only a 24-hour preview scoped to the uploader", async () => {
+    const { service, dbManager, engine } = setup();
+    const before = Date.now();
+    const result = await service.preview(file, filename, manager);
+    const day = 24 * 3600000;
+    expect(result.expiresAt.getTime()).toBeGreaterThanOrEqual(before + day);
+    expect(result.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + day);
+    expect(dbManager.findOneBy).toHaveBeenCalledWith(ReadingImport, {
+      checksum: expect.stringMatching(/^[a-f0-9]{64}$/),
+      createdById: manager.id,
+    });
+    expect(dbManager.save).toHaveBeenCalledTimes(1);
+    expect(dbManager.save).toHaveBeenCalledWith(
+      ReadingImport,
+      expect.objectContaining({
+        filename,
+        createdById: manager.id,
+        status: "PREVIEW",
+        rows: [row],
+        errors: [],
+      }),
+    );
+    expect(engine.evaluateAssets).not.toHaveBeenCalled();
+  });
+
+  it("retains parser errors with their row and column", async () => {
+    const { service, dbManager } = setup();
+    const errors = [
+      { row: 3, column: "temperature", message: "Invalid number" },
+    ];
+    jest
+      .mocked(excel.parseReadingsExcel)
+      .mockResolvedValue({ rows: [row], errors });
+    await expect(
+      service.preview(file, filename, manager),
+    ).resolves.toMatchObject({
+      status: "PREVIEW",
+      errors,
+    });
+    expect(dbManager.find).not.toHaveBeenCalled();
+  });
+
+  it("flags unknown machines and duplicate readings by source row", async () => {
+    const { service } = setup();
+    jest.mocked(excel.parseReadingsExcel).mockResolvedValue({
+      rows: [row, { ...row, row: 3, assetCode: "missing" }, { ...row, row: 4 }],
+      errors: [],
+    });
+    const result = await service.preview(file, filename, manager);
+    expect(result.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ row: 3, column: "Mã thiết bị" }),
+        expect.objectContaining({ row: 4, column: "temperature" }),
+        expect.objectContaining({ row: 4, column: "vibration" }),
+      ]),
+    );
+  });
+
+  it("reuses a confirmed upload even under a different filename", async () => {
+    const { service, dbManager } = setup();
+    const previous = { ...previewBatch(), status: "CONFIRMED" };
+    dbManager.findOneBy.mockResolvedValue(previous);
+    await expect(
+      service.preview(file, "renamed.xlsx", manager),
+    ).resolves.toEqual(previous);
+    expect(dbManager.save).not.toHaveBeenCalled();
+  });
+
+  it("refuses technicians before parsing the upload", async () => {
+    const { service } = setup();
+    await expect(
+      service.preview(file, filename, technician),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(excel.parseReadingsExcel).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReadingsService.confirm", () => {
+  function setupImport() {
+    const fixture = setup();
+    const { dbManager } = fixture;
+    const batch = previewBatch();
+    dbManager.findOne.mockImplementation(async (entity) =>
+      entity === ReadingImport ? batch : null,
+    );
+    dbManager.findOneBy.mockResolvedValue(batch);
+    dbManager.update.mockImplementation(async (entity, id, changes) => {
+      if (entity === ReadingImport && id === batch.id)
+        Object.assign(batch, changes);
+    });
+    return { ...fixture, batch };
+  }
+
+  it("confirms once, preserving Excel row provenance, units and zero vibration", async () => {
+    const { service, dbManager, batch, asset, engine } = setupImport();
+    const admin = { id: "admin", role: { name: "ADMIN" } };
+    await expect(service.confirm(batch.id, admin)).resolves.toMatchObject({
+      status: "CONFIRMED",
+      confirmedAt: expect.any(Date),
+      evaluationStatus: "SUCCEEDED",
+    });
+    expect(dbManager.save).toHaveBeenCalledWith(
+      AssetReadingSubmission,
+      expect.objectContaining({
+        source: "EXCEL",
+        importId: batch.id,
+        rowNumber: 2,
+        createdById: admin.id,
+        assetId: asset.id,
+      }),
+    );
+    expect(dbManager.save).toHaveBeenCalledWith(
+      AssetReading,
+      expect.objectContaining({
+        parameter: "TEMPERATURE",
+        unit: "°C",
+        value: 82.5,
+        submissionId: "submission",
+      }),
+    );
+    expect(dbManager.save).toHaveBeenCalledWith(
+      AssetReading,
+      expect.objectContaining({
+        parameter: "VIBRATION",
+        unit: "mm/s RMS",
+        value: 0,
+        submissionId: "submission",
+      }),
+    );
+    expect(dbManager.save).toHaveBeenCalledWith(
+      ReadingImport,
+      expect.objectContaining({
+        id: batch.id,
+        status: "CONFIRMED",
+      }),
+    );
+    dbManager.save.mockClear();
+    await service.confirm(batch.id, manager);
+    expect(dbManager.save).not.toHaveBeenCalled();
+    expect(engine.evaluateAssets).toHaveBeenCalledTimes(1);
+    expect(engine.evaluateAssets).toHaveBeenCalledWith([asset.id]);
+  });
+
+  it.each([
+    {
+      name: "expired",
+      patch: { expiresAt: new Date(0) },
+      error: ConflictException,
+    },
+    {
+      name: "invalid",
+      patch: { errors: [{ row: 3, column: "vibration", message: "Invalid" }] },
+      error: BadRequestException,
+    },
+    {
+      name: "another manager's",
+      patch: { createdById: "other" },
+      error: NotFoundException,
+    },
+  ])(
+    "refuses an $name preview without importing any rows",
+    async ({ patch, error }) => {
+      const { service, dbManager, batch, engine } = setupImport();
+      Object.assign(batch, patch);
+      await expect(service.confirm(batch.id, manager)).rejects.toBeInstanceOf(
+        error,
+      );
+      expect(dbManager.save).not.toHaveBeenCalled();
+      expect(engine.evaluateAssets).not.toHaveBeenCalled();
+    },
+  );
+
+  it("revalidates the machine after preview and leaves a conflicting batch untouched", async () => {
+    const { service, asset, batch, dbManager } = setupImport();
+    asset.status = "DECOMMISSIONED";
+    await expect(service.confirm(batch.id, manager)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(batch.status).toBe("PREVIEW");
+    expect(dbManager.save).not.toHaveBeenCalled();
+  });
+
+  it("retries failed PM evaluation without writing the readings again", async () => {
+    const { service, batch, engine, dbManager } = setupImport();
+    engine.evaluateAssets.mockRejectedValueOnce(new Error("offline"));
+    await expect(service.confirm(batch.id, manager)).resolves.toMatchObject({
+      status: "CONFIRMED",
+      evaluationStatus: "FAILED",
+    });
+    dbManager.save.mockClear();
+    await expect(service.confirm(batch.id, manager)).resolves.toMatchObject({
+      evaluationStatus: "SUCCEEDED",
+      evaluationError: null,
+    });
+    expect(dbManager.save).not.toHaveBeenCalled();
+    expect(engine.evaluateAssets).toHaveBeenCalledTimes(2);
   });
 });
