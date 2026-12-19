@@ -11,8 +11,7 @@ import { PartsModule } from "../parts/parts.module";
 import "reflect-metadata";
 import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { JwtModule, JwtService } from "@nestjs/jwt";
-import { PassportModule } from "@nestjs/passport";
+import { hash } from "bcrypt";
 import { Test } from "@nestjs/testing";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { randomUUID } from "crypto";
@@ -25,7 +24,7 @@ import { HttpExceptionFilter } from "../../common/filters/http-exception.filter"
 import { TransformInterceptor } from "../../common/interceptors/transform.interceptor";
 import { Role } from "../auth/entities/role.entity";
 import { User } from "../auth/entities/user.entity";
-import { JwtStrategy } from "../auth/strategies/jwt.strategy";
+import { AuthModule } from "../auth/auth.module";
 import { AssetHistory, MaintenanceEventType } from "../history/entities/asset-history.entity";
 import { Location } from "../locations/entities/location.entity";
 import { AssetPartBom } from "../parts/entities/asset-part-bom.entity";
@@ -54,7 +53,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
     inactiveAsset: randomUUID(),
   };
   const tokens: Record<string, string> = {};
-  let workOrderId: string;
+  const password = randomUUID();
 
   beforeAll(async () => {
     const backend = resolve(__dirname, "../../..");
@@ -133,8 +132,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
           ],
         }),
         TypeOrmModule.forFeature([User, AssetHistory, Asset]),
-        PassportModule.register({ defaultStrategy: "jwt" }),
-        JwtModule.register({ secret: jwtSecret }),
+        AuthModule,
         WorkOrdersModule,
         SyncModule,
         ReportsModule,
@@ -143,7 +141,6 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         PartsModule,
       ],
       providers: [
-        JwtStrategy,
         AssetsService,
         HistoryService,
         {
@@ -163,29 +160,43 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
     );
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalInterceptors(new TransformInterceptor());
-    await app.init();
+    // Insert the test admin before the real AuthModule bootstrap checks for it.
     database = app.get(DataSource);
-    const jwt = app.get(JwtService);
-    for (const [key, role] of Object.entries({
+    const passwordHash = await hash(password, 4);
+    const roles = {
       admin: "ADMIN",
       manager: "MAINTENANCE_MANAGER",
       tech: "TECHNICIAN",
       otherTech: "TECHNICIAN",
       inactive: "TECHNICIAN",
       warehouse: "WAREHOUSE_KEEPER",
-    })) {
+    };
+    for (const [key, role] of Object.entries(roles)) {
       await database.query(
         "INSERT INTO users (id, role_id, username, email, full_name, password_hash, is_active) SELECT $1, id, $2, $3, $2, $4, $5 FROM roles WHERE name = $6",
         [
           ids[key],
           key,
           `${key}@test.invalid`,
-          "SECRET_HASH_MUST_NOT_LEAK",
+          passwordHash,
           key !== "inactive",
           role,
         ],
       );
-      tokens[key] = jwt.sign({ sub: ids[key], username: key, role });
+    }
+    await app.init();
+    for (const [key, role] of Object.entries(roles)) {
+      if (key === "inactive") continue;
+      const username = key === "manager" ? "manager@test.invalid" : key;
+      const login = await api()
+        .post("/api/v1/auth/login")
+        .send({ username, password })
+        .expect(200);
+      const { user, accessToken } = login.body.data;
+      expect(user).toMatchObject({ id: ids[key], role: { name: role } });
+      expect(user).not.toHaveProperty("passwordHash");
+      expect(accessToken).toEqual(expect.any(String));
+      tokens[key] = accessToken;
     }
     await database.query(
       "INSERT INTO assets (id, asset_code, name, category, is_active) VALUES ($1, 'WO-TEST-A', 'Test asset', 'test', true), ($2, 'WO-TEST-INACTIVE', 'Inactive', 'test', false)",
@@ -210,11 +221,6 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
 
   const api = () => request(app.getHttpServer());
   const base = "/api/v1/work-orders";
-  const creation = () => ({
-    assetId: ids.asset,
-    title: "Repair compressor",
-    breakdownTime: "2026-01-01T08:00:00+07:00",
-  });
   const auth = (key: string) => `Bearer ${tokens[key]}`;
 
   const assigned = async (assignedTechnicianId = ids.tech) => {
@@ -275,6 +281,444 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         .set("Authorization", auth("manager"))
         .expect(200)
     ).body.data;
+
+  describe("Manager and mobile corrective maintenance workflow", () => {
+    it("requires the username field for email login and refuses disabled accounts", async () => {
+      await api()
+        .post("/api/v1/auth/login")
+        .send({ email: "manager@test.invalid", password })
+        .expect(400);
+      await api()
+        .post("/api/v1/auth/login")
+        .send({ username: "inactive", password })
+        .expect(401);
+      const profile = await api()
+        .get("/api/v1/auth/me")
+        .set("Authorization", auth("manager"))
+        .expect(200);
+      expect(profile.body.data).toMatchObject({
+        id: ids.manager,
+        role: { name: "MAINTENANCE_MANAGER" },
+      });
+      expect(profile.body.data).not.toHaveProperty("passwordHash");
+    });
+
+    // ApiSyncGateway sends one operation per request, including dependent actions.
+    async function sendMobile(op: { operationUuid: string; targetId: string }) {
+      const response = await sync([op]).expect(200);
+      expect(response.body.data.results).toHaveLength(1);
+      const [receipt] = response.body.data.results;
+      expect(receipt).toMatchObject({
+        operationUuid: op.operationUuid,
+        retryable: expect.any(Boolean),
+      });
+      if (receipt.status === "SYNCED") {
+        expect(receipt.targetId).toBe(op.targetId);
+        expect(Number.isInteger(receipt.sequence)).toBe(true);
+        expect(receipt.sequence).toBeGreaterThanOrEqual(0);
+      }
+      return receipt;
+    }
+
+    async function startRepair() {
+      const assetId = randomUUID();
+      await database.query(
+        `INSERT INTO assets (id,asset_code,name,category,operating_hours)
+         VALUES ($1,$2,'Compressor','test',1200)`,
+        [assetId, `E2E-${assetId}`],
+      );
+      const now = Date.now();
+      const hoursAgo = (hours: number) =>
+        new Date(now - hours * 3600000).toISOString();
+      const created = await api()
+        .post(base)
+        .set("Authorization", auth("manager"))
+        .send({
+          assetId,
+          type: "CORRECTIVE",
+          title: "Repair compressor",
+          breakdownTime: hoursAgo(6),
+        })
+        .expect(201);
+      const wo = created.body.data;
+      expect(wo).toMatchObject({ status: "OPEN", createdById: ids.manager });
+      await api()
+        .patch(`${base}/${wo.id}/assign`)
+        .set("Authorization", auth("manager"))
+        .send({ assignedTechnicianId: ids.tech })
+        .expect(200);
+
+      const tasks = await api()
+        .get(`${base}/my-tasks`)
+        .query({ search: wo.workOrderCode, page: 1, limit: 20 })
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      expect(tasks.body.data.items).toMatchObject([
+        { id: wo.id, status: "ASSIGNED", assignedTechnicianId: ids.tech },
+      ]);
+      const mobile = await api()
+        .get(`${base}/${wo.id}`)
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      const { syncSequence } = mobile.body.data;
+      expect(syncSequence).toBe(wo.syncSequence + 1);
+      // Move the fixture's initial timeline back to allow elapsed offline hours.
+      await database.query(
+        "UPDATE work_orders SET created_at=$2 WHERE id=$1",
+        [wo.id, hoursAgo(6)],
+      );
+      await database.query(
+        `UPDATE work_order_status_history SET created_at =
+           CASE WHEN to_status='OPEN' THEN $2::timestamptz ELSE $3::timestamptz END
+         WHERE work_order_id=$1`,
+        [wo.id, hoursAgo(6), hoursAgo(5)],
+      );
+      const start = operation(mobile.body.data, "START_WORK_ORDER", {}, {
+        occurredAt: hoursAgo(4),
+      });
+      const receipt = await sendMobile(start);
+      expect(receipt).toMatchObject({
+        status: "SYNCED",
+        sequence: syncSequence + 1,
+        data: { workOrderId: wo.id, status: "IN_PROGRESS" },
+      });
+      return { id: wo.id as string, assetId, hoursAgo, start, receipt };
+    }
+
+    it("delivers the assigned repair and safely replays a mobile start after a lost response", async () => {
+      const { id, start, receipt } = await startRepair();
+      expect(await sendMobile(start)).toEqual({ ...receipt, replayed: true });
+      expect(await detail(id)).toMatchObject({
+        status: "IN_PROGRESS",
+        syncSequence: receipt.sequence,
+        startTime: start.occurredAt,
+      });
+      await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("otherTech"))
+        .expect(404);
+    });
+
+    function followUp(
+      previous: { operationUuid: string; targetId: string },
+      type: string,
+      occurredAt: string,
+      payload: object = {},
+    ) {
+      return {
+        operationUuid: randomUUID(),
+        targetId: previous.targetId,
+        dependsOn: previous.operationUuid,
+        type,
+        occurredAt,
+        payload,
+      };
+    }
+
+    const repair = {
+      rootCause: "Worn bearings",
+      solution: "Replaced both bearings",
+      completionNotes: null,
+    };
+    const verify = (id: string, decision = "ACCEPT", actor = "manager") =>
+      api()
+        .patch(`${base}/${id}/verify`)
+        .set("Authorization", auth(actor))
+        .send({
+          decision,
+          verificationNotes:
+            decision === "ACCEPT" ? "Passed" : "Still vibrating",
+        });
+
+    async function report(
+      assetId: string,
+      endpoint: "dashboard" | "kpi/mttr-mtbf",
+    ) {
+      const result = await api()
+        .get(`/api/v1/reports/${endpoint}`)
+        .set("Authorization", auth("manager"))
+        .query({ assetId })
+        .expect(200);
+      return result.body.data;
+    }
+
+    it("blocks premature completion, issues stock once and closes a synced repair", async () => {
+      const { id, assetId, hoursAgo, start, receipt } = await startRepair();
+      const partId = randomUUID();
+      await database.query(
+        `INSERT INTO parts (id,part_code,name,category,current_stock,unit_price)
+         VALUES ($1,$2,'Bearing','test',3,12.35)`,
+        [partId, `P-${partId}`],
+      );
+      const stock = async () =>
+        (
+          await database.query("SELECT current_stock FROM parts WHERE id=$1", [
+            partId,
+          ])
+        )[0].current_stock;
+      const requestParts = followUp(start, "REQUEST_MATERIALS", hoursAgo(3), {
+        items: [{ partId, quantity: 2 }],
+        notes: null,
+      });
+      const pending = await sendMobile(requestParts);
+      expect(pending).toMatchObject({
+        status: "SYNCED",
+        sequence: receipt.sequence,
+        data: { status: "PENDING", requestId: expect.any(String) },
+      });
+      expect(await sendMobile(requestParts)).toEqual({
+        ...pending,
+        replayed: true,
+      });
+      const early = followUp(
+        requestParts,
+        "COMPLETE_WORK_ORDER",
+        hoursAgo(2),
+        repair,
+      );
+      const conflict = await sendMobile(early);
+      expect(conflict).toMatchObject({
+        status: "CONFLICT",
+        code: "HTTP_409",
+        retryable: false,
+      });
+      expect((await detail(id)).status).toBe("IN_PROGRESS");
+      expect(await stock()).toBe(3);
+      expect((await report(assetId, "dashboard")).topConsumedParts).toEqual([]);
+
+      const approve = (role: string) =>
+        api()
+          .patch(`/api/v1/material-requests/${pending.data.requestId}/approve`)
+          .set("Authorization", auth(role));
+      await approve("tech").expect(403);
+      const approved = (await approve("warehouse").expect(200)).body.data;
+      expect(approved).toMatchObject({
+        status: "APPROVED",
+        resolvedById: ids.warehouse,
+        items: [{ partId, quantity: 2, transactionId: expect.any(String) }],
+      });
+      await approve("warehouse").expect(409);
+      expect(await stock()).toBe(1);
+      expect(
+        await database.query(
+          "SELECT id, stock_before, stock_after FROM part_transactions WHERE work_order_id=$1",
+          [id],
+        ),
+      ).toEqual([
+        {
+          id: approved.items[0].transactionId,
+          stock_before: 3,
+          stock_after: 1,
+        },
+      ]);
+
+      // A terminal conflict stays terminal. Reconcile with fresh detail and a new UUID.
+      expect(await sendMobile(early)).toEqual({ ...conflict, replayed: true });
+      const refreshed = await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      const complete = operation(
+        refreshed.body.data,
+        "COMPLETE_WORK_ORDER",
+        repair,
+        {
+          occurredAt: new Date().toISOString(),
+        },
+      );
+      const done = await sendMobile(complete);
+      expect(done).toMatchObject({
+        status: "SYNCED",
+        sequence: receipt.sequence + 1,
+        data: { status: "COMPLETED" },
+      });
+      await verify(id, "ACCEPT", "tech").expect(403);
+      const closed = (await verify(id).expect(200)).body.data;
+      expect(closed).toMatchObject({
+        status: "CLOSED",
+        verifiedById: ids.manager,
+        actualCostParts: "24.70",
+        rootCause: repair.rootCause,
+        solution: repair.solution,
+      });
+      expect(await sendMobile(complete)).toEqual({ ...done, replayed: true });
+      expect((await detail(id)).status).toBe("CLOSED");
+      expect(await stock()).toBe(1);
+      const dashboard = await report(assetId, "dashboard");
+      expect(dashboard).toMatchObject({
+        totalWorkOrders: 1,
+        workOrderStatus: [{ status: "CLOSED", count: 1 }],
+        topConsumedParts: [{ id: partId, quantity: 2, cost: 24.7 }],
+        topFailureAssets: [{ asset_id: assetId, failures: 1 }],
+      });
+      const history = await database
+        .getRepository(AssetHistory)
+        .findBy({ workOrderId: id });
+      expect(history).toMatchObject([
+        {
+          performedById: ids.tech,
+          costParts: "24.70",
+          partsReplaced: [{ partId, quantity: 2, totalPrice: 24.7 }],
+        },
+      ]);
+    });
+
+    it("requires a fresh mobile sequence to restart a rejected repair", async () => {
+      const { id, assetId, start, hoursAgo } = await startRepair();
+      const complete = followUp(
+        start,
+        "COMPLETE_WORK_ORDER",
+        hoursAgo(1),
+        repair,
+      );
+      const done = await sendMobile(complete);
+      expect(done.status).toBe("SYNCED");
+      const rejected = (await verify(id, "REJECT").expect(200)).body.data;
+      expect(rejected).toMatchObject({
+        status: "REWORK_REQUIRED",
+        verifiedById: null,
+        completedTime: null,
+      });
+      expect((await report(assetId, "kpi/mttr-mtbf")).summary).toMatchObject({
+        totalFailures: 0,
+        mttrHours: null,
+        mtbfHours: null,
+        quality: "NO_FAILURES",
+      });
+      const stale = operation(
+        rejected,
+        "START_WORK_ORDER",
+        {},
+        {
+          expectedSequence: done.sequence,
+          occurredAt: new Date().toISOString(),
+        },
+      );
+      expect(await sendMobile(stale)).toMatchObject({
+        status: "CONFLICT",
+        code: "HTTP_409",
+      });
+      const latest = await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      const restart = operation(
+        latest.body.data,
+        "START_WORK_ORDER",
+        {},
+        {
+          occurredAt: new Date().toISOString(),
+        },
+      );
+      expect(await sendMobile(restart)).toMatchObject({
+        status: "SYNCED",
+        data: { status: "IN_PROGRESS" },
+      });
+      const redo = followUp(
+        restart,
+        "COMPLETE_WORK_ORDER",
+        new Date().toISOString(),
+        {
+          ...repair,
+          solution: "Realigned shaft",
+        },
+      );
+      expect((await sendMobile(redo)).status).toBe("SYNCED");
+      expect((await verify(id).expect(200)).body.data).toMatchObject({
+        status: "CLOSED",
+        solution: "Realigned shaft",
+        startTime: start.occurredAt,
+      });
+      expect((await report(assetId, "kpi/mttr-mtbf")).summary).toMatchObject({
+        totalFailures: 1,
+        mtbfHours: 1200,
+      });
+    });
+
+    it("counts an accepted offline repair once and excludes hold time from MTTR", async () => {
+      const { id, assetId, start, hoursAgo } = await startRepair();
+      const history = app.get(HistoryService);
+      await history.recordEventHistory({
+        assetId,
+        eventType: MaintenanceEventType.BREAKDOWN,
+        title: "Previous failure",
+        breakdownTime: new Date(hoursAgo(48)),
+        actualRepairTimeHours: 4,
+        downtimeHours: 7,
+      });
+      const pause = followUp(start, "PAUSE_WORK_ORDER", hoursAgo(3), {
+        reason: "Waiting for access",
+      });
+      const resume = followUp(pause, "RESUME_WORK_ORDER", hoursAgo(2));
+      const complete = followUp(
+        resume,
+        "COMPLETE_WORK_ORDER",
+        hoursAgo(1),
+        repair,
+      );
+      for (const event of [pause, resume, complete]) {
+        expect((await sendMobile(event)).status).toBe("SYNCED");
+      }
+      // Breakdown at -6h, work at -4h and completion at -1h, including 1h on hold.
+      expect(await detail(id)).toMatchObject({
+        status: "COMPLETED",
+        actualRepairTimeHours: "2.00",
+        downtimeHours: "5.00",
+      });
+      const records = () =>
+        database.getRepository(AssetHistory).findBy({ workOrderId: id });
+      expect(await records()).toHaveLength(0);
+      expect((await report(assetId, "kpi/mttr-mtbf")).summary).toMatchObject({
+        totalFailures: 1,
+        mttrHours: 4,
+        mtbfHours: 1200,
+      });
+
+      await verify(id).expect(200);
+      await verify(id).expect(409);
+      expect(await sendMobile(complete)).toMatchObject({
+        status: "SYNCED",
+        replayed: true,
+      });
+      expect(await records()).toMatchObject([
+        {
+          assetId,
+          isFailureCounted: true,
+          performedById: ids.tech,
+          actualRepairTimeHours: "2.00",
+          downtimeHours: "5.00",
+          repairStartTime: new Date(start.occurredAt),
+          repairEndTime: new Date(complete.occurredAt),
+        },
+      ]);
+      const expected = {
+        totalFailures: 2,
+        totalRepairTimeHours: 6,
+        totalDowntimeHours: 12,
+        operatingHours: 1200,
+        mttrHours: 3,
+        mtbfHours: 600,
+        quality: "CALCULATED",
+      };
+      const kpi = await report(assetId, "kpi/mttr-mtbf");
+      expect(kpi.items).toMatchObject([{ assetId, ...expected }]);
+      expect(kpi.summary).toMatchObject(expected);
+      expect(await history.calculateMetricsForAsset(assetId)).toMatchObject(
+        expected,
+      );
+      const [asset] = await database.query(
+        `SELECT status,total_failures,cached_mttr_hours,cached_mtbf_hours
+         FROM assets WHERE id=$1`,
+        [assetId],
+      );
+      expect(asset).toMatchObject({
+        status: "OPERATIONAL",
+        total_failures: 2,
+        cached_mttr_hours: "3.00",
+        cached_mtbf_hours: "600.00",
+      });
+    });
+  });
 
   it("requires JWT/technician role, validates envelope and refuses an unauthorized Work Order", async () => {
     const wo = await assigned();
