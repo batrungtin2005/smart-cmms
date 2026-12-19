@@ -22,6 +22,26 @@ const _job = WorkOrder(
     priority: WorkOrderPriority.high,
     status: WorkOrderStatus.inProgress,
     syncSequence: 7);
+const _draft = MaterialDraft(
+    parts: [PartSelection(fixturePart, 2)], notes: '  Thay vòng bi  ');
+
+MaterialRequest _serverRequest(
+        {MaterialStatus status = MaterialStatus.pending,
+        String owner = 'technician-id'}) =>
+    MaterialRequest(
+        id: 'server-request',
+        workOrderId: workId,
+        requestedById: owner,
+        status: status,
+        createdAt: DateTime.utc(2026, 12, 18),
+        items: const [
+          UsedPart(
+              partId: stockId,
+              code: 'PART-001',
+              name: 'Vòng bi',
+              unit: 'Cái',
+              quantity: 2)
+        ]);
 
 class _Remote extends FakeWorkOrderRepository {
   int partReads = 0, materialReads = 0, cancels = 0;
@@ -257,6 +277,218 @@ void main() {
       final cached = (await repo.parts(user)).items.single;
       expect(
           [cached.stock, cached.name, cached.unit], [4, 'Vòng bi mới', 'Bộ']);
+    });
+  });
+
+  group('Offline material requests', () {
+    test('Create survives restart with the same UUID, labels and stock',
+        () async {
+      await download();
+      connection.setOffline(true);
+      final request = await repo.requestMaterials(_job, _draft, user);
+      final original = (await repo.queuedOperations(user)).single;
+      expect(original.type, 'REQUEST_MATERIALS');
+      expect(original.status, 'PENDING');
+      expect(original.payload['localRequestId'], request.id);
+      expect(original.payload['baseSequence'], 7);
+      expect(request.notes, 'Thay vòng bi');
+      await reopen();
+      final restored = await repo.materialDetail(request, user);
+      final queued = (await repo.queuedOperations(user)).single;
+      expect(queued.uuid, original.uuid);
+      expect(queued.payload, original.payload);
+      expect(restored.pendingSync, isTrue);
+      expect(restored.items.single.name, 'Vòng bi');
+      expect(restored.items.single.quantity, 2);
+      expect((await repo.materials(workId, user)).items.single.id, request.id);
+      expect((await repo.parts(user)).items.single.stock, 12);
+      expect(remote.materialCreates, 0);
+    });
+
+    test('Cancel persists, depends on create, removes pending and keeps stock',
+        () async {
+      await download();
+      connection.setOffline(true);
+      final request = await repo.requestMaterials(_job, _draft, user);
+      await repo.cancelMaterial(request, '  Không cần nữa  ', user);
+      final before = await repo.queuedOperations(user);
+      await reopen();
+      final after = await repo.queuedOperations(user);
+      expect(after.map((o) => o.uuid).toList(),
+          before.map((o) => o.uuid).toList());
+      expect(after.last.type, 'CANCEL_MATERIAL_REQUEST');
+      expect(after.last.payload['dependsOn'], after.first.uuid);
+      expect(after.last.payload['requestId'], request.id);
+      expect(after.last.payload['localRequest'], isTrue);
+      expect(
+          (await repo.materialDetail(request, user)).reason, 'Không cần nữa');
+      expect(
+          (await repo.materials(workId, user, status: MaterialStatus.pending))
+              .total,
+          0);
+      expect(
+          (await repo.materials(workId, user, status: MaterialStatus.cancelled))
+              .total,
+          1);
+      expect((await repo.parts(user)).items.single.stock, 12);
+      expect(remote.cancels, 0);
+    });
+
+    test('A stale pending object cannot cancel the same local request twice',
+        () async {
+      await download();
+      connection.setOffline(true);
+      final request = await repo.requestMaterials(_job, _draft, user);
+      await repo.cancelMaterial(request, 'First cancel', user);
+      await expectLater(repo.cancelMaterial(request, 'Duplicate', user),
+          throwsA(isA<WorkOrderValidation>()));
+      expect(await repo.queuedOperations(user), hasLength(2));
+      expect((await repo.materialDetail(request, user)).reason, 'First cancel');
+    });
+
+    test('Concurrent cancellations produce only one cancel operation',
+        () async {
+      await download();
+      connection.setOffline(true);
+      final request = await repo.requestMaterials(_job, _draft, user);
+      final first = repo.cancelMaterial(request, 'First', user);
+      final second = repo.cancelMaterial(request, 'Second', user);
+      await expectLater(second, throwsA(isA<WorkOrderValidation>()));
+      await first;
+      expect(await repo.queuedOperations(user), hasLength(2));
+    });
+
+    test('Cancelling a cached server request updates every status total',
+        () async {
+      remote.requests = [_serverRequest()];
+      await download();
+      await repo.materials(workId, user, status: MaterialStatus.pending);
+      connection.setOffline(true);
+      await repo.cancelMaterial(remote.requests.single, 'Không cần nữa', user);
+      final all = await repo.materials(workId, user);
+      final cancelled =
+          await repo.materials(workId, user, status: MaterialStatus.cancelled);
+      final pending =
+          await repo.materials(workId, user, status: MaterialStatus.pending);
+      expect([all.total, all.items.length], [1, 1]);
+      expect([pending.total, pending.items.length], [0, 0]);
+      expect([cancelled.total, cancelled.items.length], [1, 1]);
+      expect(cancelled.totalPages, 1);
+      expect(pending.totalPages, 0);
+      expect((await repo.queuedOperations(user)).single.payload['localRequest'],
+          isFalse);
+    });
+
+    test('A refreshed cancelled server page does not double-count the overlay',
+        () async {
+      remote.requests = [_serverRequest()];
+      await download();
+      connection.setOffline(true);
+      await repo.cancelMaterial(remote.requests.single, 'Không cần nữa', user);
+      remote.requests = [_serverRequest(status: MaterialStatus.cancelled)];
+      connection.setOffline(false);
+      final result =
+          await repo.materials(workId, user, status: MaterialStatus.cancelled);
+      expect([result.total, result.items.length], [1, 1]);
+    });
+
+    final invalidDrafts = <String, MaterialDraft>{
+      'empty selection': const MaterialDraft(parts: []),
+      'zero quantity':
+          const MaterialDraft(parts: [PartSelection(fixturePart, 0)]),
+      'negative quantity':
+          const MaterialDraft(parts: [PartSelection(fixturePart, -1)]),
+      'duplicate part': const MaterialDraft(parts: [
+        PartSelection(fixturePart, 1),
+        PartSelection(fixturePart, 2)
+      ]),
+      'long notes': MaterialDraft(
+          parts: const [PartSelection(fixturePart, 1)], notes: 'x' * 1001),
+    };
+    for (final entry in invalidDrafts.entries) {
+      test('${entry.key} leaves no queue entry or optimistic request',
+          () async {
+        await download();
+        connection.setOffline(true);
+        await expectLater(repo.requestMaterials(_job, entry.value, user),
+            throwsA(isA<WorkOrderValidation>()));
+        expect(await repo.queuedOperations(user), isEmpty);
+        expect(await store.localMaterials(user, workId), isEmpty);
+        expect((await repo.parts(user)).items.single.stock, 12);
+      });
+    }
+
+    test('Creation requires a downloaded work order', () async {
+      connection.setOffline(true);
+      await expectLater(repo.requestMaterials(_job, _draft, user),
+          throwsA(isA<WorkOrderValidation>()));
+      expect(await repo.queuedOperations(user), isEmpty);
+    });
+
+    test('Creation rejects a work order which has not started', () async {
+      remote.order = _job.copyWith(status: WorkOrderStatus.assigned);
+      await download();
+      connection.setOffline(true);
+      await expectLater(repo.requestMaterials(_job, _draft, user),
+          throwsA(isA<WorkOrderValidation>()));
+      expect(await repo.queuedOperations(user), isEmpty);
+    });
+
+    for (final reason in ['', 'x' * 1001]) {
+      test(
+          'Invalid cancellation reason length ${reason.length} changes nothing',
+          () async {
+        await download();
+        connection.setOffline(true);
+        final request = await repo.requestMaterials(_job, _draft, user);
+        await expectLater(repo.cancelMaterial(request, reason, user),
+            throwsA(isA<WorkOrderValidation>()));
+        expect(await repo.queuedOperations(user), hasLength(1));
+        expect((await repo.materialDetail(request, user)).status,
+            MaterialStatus.pending);
+      });
+    }
+
+    test('A different requester cannot cancel a server request offline',
+        () async {
+      final request = _serverRequest(owner: 'other-tech');
+      remote.requests = [request];
+      await download();
+      connection.setOffline(true);
+      await expectLater(repo.cancelMaterial(request, 'Not mine', user),
+          throwsA(isA<WorkOrderValidation>()));
+      expect(await repo.queuedOperations(user), isEmpty);
+    });
+
+    test('A 403 cannot revive a cached material list', () async {
+      await download();
+      remote.materialsError = const ApiException('Forbidden', statusCode: 403);
+      await expectLater(
+          repo.materials(workId, user), throwsA(isA<ApiException>()));
+      expect(connection.offline, isFalse);
+    });
+
+    test('A downloaded server detail is available offline only to its account',
+        () async {
+      final request = _serverRequest();
+      remote.requests = [request];
+      await repo.materialDetail(request, user);
+      await reopen();
+      connection.setOffline(true);
+      expect(
+          (await repo.materialDetail(request, user)).items.single.quantity, 2);
+      await expectLater(repo.materialDetail(request, 'other-tech'),
+          throwsA(isA<WorkOrderValidation>()));
+    });
+
+    test('A lost online cancel response is not converted into a queued retry',
+        () async {
+      remote.cancelError =
+          const ApiException('Lost response', isConnectionFailure: true);
+      await expectLater(repo.cancelMaterial(_serverRequest(), 'Cancel', user),
+          throwsA(isA<ApiException>()));
+      expect(remote.cancels, 1);
+      expect(await repo.queuedOperations(user), isEmpty);
     });
   });
 }

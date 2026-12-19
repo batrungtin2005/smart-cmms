@@ -275,3 +275,7 @@ Kết quả ở `mobile/build/verification/sync-live-report.json` và `sync-andr
 ## Demo Chủ Nhật 13/12 từ dữ liệu sạch
 
 Xem [HUONG_DAN_CHU_NHAT.md](HUONG_DAN_CHU_NHAT.md) và [báo cáo SV05](docs/SV05_SUNDAY_DEMO_2026-12-13.md). Lượt này dùng API 3001, database cổng 5433 và AVD `emulator-5556` riêng; các bước API 3000 phía trên thuộc môi trường demo trước đó.
+
+## Kiểm thử ngày 18/12 — cache phụ tùng và vật tư
+
+Trong `mobile/`, chạy `flutter test test/offline_parts_materials_test.dart`. Bộ này dùng SQLite thật và repository mạng mô phỏng, không cần Docker/Android. Xem [33 ca kiểm tra và hai lỗi đã sửa](docs/SV05_OFFLINE_PARTS_2026-12-18.md).

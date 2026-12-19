@@ -322,9 +322,10 @@ class OfflineWorkOrderRepository
       }
     }
     final local = await store.localMaterials(technicianId, workOrderId);
-    final merged = <String, MaterialRequest>{
+    final serverRequests = <String, MaterialRequest>{
       for (final raw in c.data['items'] as List) raw['id']: decodeMaterial(raw)
     };
+    final merged = {...serverRequests};
     var delta = 0;
     for (final raw in local) {
       final request = decodeMaterial(raw);
@@ -332,21 +333,26 @@ class OfflineWorkOrderRepository
         merged[request.id] = request;
       }
       if (raw['_serverRequest'] == true) {
-        if (status == MaterialStatus.pending &&
-            request.status != MaterialStatus.pending) {
-          delta--;
+        // Offline cancellation moves a previously pending server request to
+        // another filter. A refreshed page may already include that move.
+        final before =
+            serverRequests[request.id]?.status ?? MaterialStatus.pending;
+        if (status != null && before != request.status) {
+          if (before == status) delta--;
+          if (request.status == status) delta++;
         }
       } else if (status == null || request.status == status) {
         delta++;
       }
     }
+    final total = math.max(0, (c.data['total'] as int) + delta);
     return ResultPage(
         items: merged.values
             .where((r) => status == null || r.status == status)
             .toList(),
         page: page,
-        total: math.max(0, (c.data['total'] as int) + delta),
-        totalPages: c.data['totalPages'],
+        total: total,
+        totalPages: delta == 0 ? c.data['totalPages'] : (total / 20).ceil(),
         cachedAt: _cachedAt(c));
   }
 
@@ -605,7 +611,16 @@ class OfflineWorkOrderRepository
         final current = await _current(decodeOrder(base.data), technicianId);
         final local =
             await store.read(technicianId, 'local_material', request.id);
-        final updated = request.cancelled(reason.trim());
+        // Read durable state inside the serialized write, since a second tap
+        // can still carry the old pending object after the first cancel.
+        final latest = local == null ? request : decodeMaterial(local.data);
+        if (latest.status != MaterialStatus.pending ||
+            latest.requestedById != technicianId ||
+            latest.workOrderId != request.workOrderId) {
+          throw const WorkOrderValidation(
+              'Chỉ hủy yêu cầu đang chờ do bạn gửi.');
+        }
+        final updated = latest.cancelled(reason.trim());
         final encoded = {
           ...encodeMaterial(updated),
           'pendingSync': true,
