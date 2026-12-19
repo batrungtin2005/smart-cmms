@@ -151,9 +151,7 @@ export default function Parts() {
 
   const currentUser = getCurrentUserInfo();
   const canManageWarehouse =
-    currentUser.role === "ADMIN" ||
-    currentUser.role === "WAREHOUSE_KEEPER" ||
-    currentUser.role === "MAINTENANCE_MANAGER";
+    currentUser.role === "ADMIN" || currentUser.role === "WAREHOUSE_KEEPER";
 
   const fetchLowStockAlerts = async () => {
     try {
@@ -463,27 +461,27 @@ export default function Parts() {
               >
                 <ArrowDownLeft size={18} /> Nhập Kho
               </button>
+
+              <button
+                type="button"
+                onClick={() => openStockModal("OUT")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "10px 16px",
+                  background: "#ea580c",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "6px",
+                  cursor: "pointer",
+                  fontWeight: "bold",
+                }}
+              >
+                <ArrowUpRight size={18} /> Xuất Kho
+              </button>
             </>
           )}
-
-          <button
-            type="button"
-            onClick={() => openStockModal("OUT")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "10px 16px",
-              background: "#ea580c",
-              color: "#fff",
-              border: "none",
-              borderRadius: "6px",
-              cursor: "pointer",
-              fontWeight: "bold",
-            }}
-          >
-            <ArrowUpRight size={18} /> Xuất Kho
-          </button>
         </div>
       </div>
 
