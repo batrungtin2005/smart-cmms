@@ -430,8 +430,20 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
             decision === "ACCEPT" ? "Passed" : "Still vibrating",
         });
 
+    async function report(
+      assetId: string,
+      endpoint: "dashboard" | "kpi/mttr-mtbf",
+    ) {
+      const result = await api()
+        .get(`/api/v1/reports/${endpoint}`)
+        .set("Authorization", auth("manager"))
+        .query({ assetId })
+        .expect(200);
+      return result.body.data;
+    }
+
     it("blocks premature completion, issues stock once and closes a synced repair", async () => {
-      const { id, hoursAgo, start, receipt } = await startRepair();
+      const { id, assetId, hoursAgo, start, receipt } = await startRepair();
       const partId = randomUUID();
       await database.query(
         `INSERT INTO parts (id,part_code,name,category,current_stock,unit_price)
@@ -472,6 +484,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
       });
       expect((await detail(id)).status).toBe("IN_PROGRESS");
       expect(await stock()).toBe(3);
+      expect((await report(assetId, "dashboard")).topConsumedParts).toEqual([]);
 
       const approve = (role: string) =>
         api()
@@ -531,10 +544,27 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
       expect(await sendMobile(complete)).toEqual({ ...done, replayed: true });
       expect((await detail(id)).status).toBe("CLOSED");
       expect(await stock()).toBe(1);
+      const dashboard = await report(assetId, "dashboard");
+      expect(dashboard).toMatchObject({
+        totalWorkOrders: 1,
+        workOrderStatus: [{ status: "CLOSED", count: 1 }],
+        topConsumedParts: [{ id: partId, quantity: 2, cost: 24.7 }],
+        topFailureAssets: [{ asset_id: assetId, failures: 1 }],
+      });
+      const history = await database
+        .getRepository(AssetHistory)
+        .findBy({ workOrderId: id });
+      expect(history).toMatchObject([
+        {
+          performedById: ids.tech,
+          costParts: "24.70",
+          partsReplaced: [{ partId, quantity: 2, totalPrice: 24.7 }],
+        },
+      ]);
     });
 
     it("requires a fresh mobile sequence to restart a rejected repair", async () => {
-      const { id, start, hoursAgo } = await startRepair();
+      const { id, assetId, start, hoursAgo } = await startRepair();
       const complete = followUp(
         start,
         "COMPLETE_WORK_ORDER",
@@ -548,6 +578,12 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         status: "REWORK_REQUIRED",
         verifiedById: null,
         completedTime: null,
+      });
+      expect((await report(assetId, "kpi/mttr-mtbf")).summary).toMatchObject({
+        totalFailures: 0,
+        mttrHours: null,
+        mtbfHours: null,
+        quality: "NO_FAILURES",
       });
       const stale = operation(
         rejected,
@@ -592,6 +628,94 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         status: "CLOSED",
         solution: "Realigned shaft",
         startTime: start.occurredAt,
+      });
+      expect((await report(assetId, "kpi/mttr-mtbf")).summary).toMatchObject({
+        totalFailures: 1,
+        mtbfHours: 1200,
+      });
+    });
+
+    it("counts an accepted offline repair once and excludes hold time from MTTR", async () => {
+      const { id, assetId, start, hoursAgo } = await startRepair();
+      const history = app.get(HistoryService);
+      await history.recordEventHistory({
+        assetId,
+        eventType: MaintenanceEventType.BREAKDOWN,
+        title: "Previous failure",
+        breakdownTime: new Date(hoursAgo(48)),
+        actualRepairTimeHours: 4,
+        downtimeHours: 7,
+      });
+      const pause = followUp(start, "PAUSE_WORK_ORDER", hoursAgo(3), {
+        reason: "Waiting for access",
+      });
+      const resume = followUp(pause, "RESUME_WORK_ORDER", hoursAgo(2));
+      const complete = followUp(
+        resume,
+        "COMPLETE_WORK_ORDER",
+        hoursAgo(1),
+        repair,
+      );
+      for (const event of [pause, resume, complete]) {
+        expect((await sendMobile(event)).status).toBe("SYNCED");
+      }
+      // Breakdown at -6h, work at -4h and completion at -1h, including 1h on hold.
+      expect(await detail(id)).toMatchObject({
+        status: "COMPLETED",
+        actualRepairTimeHours: "2.00",
+        downtimeHours: "5.00",
+      });
+      const records = () =>
+        database.getRepository(AssetHistory).findBy({ workOrderId: id });
+      expect(await records()).toHaveLength(0);
+      expect((await report(assetId, "kpi/mttr-mtbf")).summary).toMatchObject({
+        totalFailures: 1,
+        mttrHours: 4,
+        mtbfHours: 1200,
+      });
+
+      await verify(id).expect(200);
+      await verify(id).expect(409);
+      expect(await sendMobile(complete)).toMatchObject({
+        status: "SYNCED",
+        replayed: true,
+      });
+      expect(await records()).toMatchObject([
+        {
+          assetId,
+          isFailureCounted: true,
+          performedById: ids.tech,
+          actualRepairTimeHours: "2.00",
+          downtimeHours: "5.00",
+          repairStartTime: new Date(start.occurredAt),
+          repairEndTime: new Date(complete.occurredAt),
+        },
+      ]);
+      const expected = {
+        totalFailures: 2,
+        totalRepairTimeHours: 6,
+        totalDowntimeHours: 12,
+        operatingHours: 1200,
+        mttrHours: 3,
+        mtbfHours: 600,
+        quality: "CALCULATED",
+      };
+      const kpi = await report(assetId, "kpi/mttr-mtbf");
+      expect(kpi.items).toMatchObject([{ assetId, ...expected }]);
+      expect(kpi.summary).toMatchObject(expected);
+      expect(await history.calculateMetricsForAsset(assetId)).toMatchObject(
+        expected,
+      );
+      const [asset] = await database.query(
+        `SELECT status,total_failures,cached_mttr_hours,cached_mtbf_hours
+         FROM assets WHERE id=$1`,
+        [assetId],
+      );
+      expect(asset).toMatchObject({
+        status: "OPERATIONAL",
+        total_failures: 2,
+        cached_mttr_hours: "3.00",
+        cached_mtbf_hours: "600.00",
       });
     });
   });
