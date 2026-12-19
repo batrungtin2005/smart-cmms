@@ -11,8 +11,7 @@ import { PartsModule } from "../parts/parts.module";
 import "reflect-metadata";
 import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { JwtModule, JwtService } from "@nestjs/jwt";
-import { PassportModule } from "@nestjs/passport";
+import { hash } from "bcrypt";
 import { Test } from "@nestjs/testing";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { randomUUID } from "crypto";
@@ -25,7 +24,7 @@ import { HttpExceptionFilter } from "../../common/filters/http-exception.filter"
 import { TransformInterceptor } from "../../common/interceptors/transform.interceptor";
 import { Role } from "../auth/entities/role.entity";
 import { User } from "../auth/entities/user.entity";
-import { JwtStrategy } from "../auth/strategies/jwt.strategy";
+import { AuthModule } from "../auth/auth.module";
 import { AssetHistory, MaintenanceEventType } from "../history/entities/asset-history.entity";
 import { Location } from "../locations/entities/location.entity";
 import { AssetPartBom } from "../parts/entities/asset-part-bom.entity";
@@ -54,7 +53,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
     inactiveAsset: randomUUID(),
   };
   const tokens: Record<string, string> = {};
-  let workOrderId: string;
+  const password = randomUUID();
 
   beforeAll(async () => {
     const backend = resolve(__dirname, "../../..");
@@ -133,8 +132,7 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
           ],
         }),
         TypeOrmModule.forFeature([User, AssetHistory, Asset]),
-        PassportModule.register({ defaultStrategy: "jwt" }),
-        JwtModule.register({ secret: jwtSecret }),
+        AuthModule,
         WorkOrdersModule,
         SyncModule,
         ReportsModule,
@@ -143,7 +141,6 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         PartsModule,
       ],
       providers: [
-        JwtStrategy,
         AssetsService,
         HistoryService,
         {
@@ -163,29 +160,43 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
     );
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalInterceptors(new TransformInterceptor());
-    await app.init();
+    // Insert the test admin before the real AuthModule bootstrap checks for it.
     database = app.get(DataSource);
-    const jwt = app.get(JwtService);
-    for (const [key, role] of Object.entries({
+    const passwordHash = await hash(password, 4);
+    const roles = {
       admin: "ADMIN",
       manager: "MAINTENANCE_MANAGER",
       tech: "TECHNICIAN",
       otherTech: "TECHNICIAN",
       inactive: "TECHNICIAN",
       warehouse: "WAREHOUSE_KEEPER",
-    })) {
+    };
+    for (const [key, role] of Object.entries(roles)) {
       await database.query(
         "INSERT INTO users (id, role_id, username, email, full_name, password_hash, is_active) SELECT $1, id, $2, $3, $2, $4, $5 FROM roles WHERE name = $6",
         [
           ids[key],
           key,
           `${key}@test.invalid`,
-          "SECRET_HASH_MUST_NOT_LEAK",
+          passwordHash,
           key !== "inactive",
           role,
         ],
       );
-      tokens[key] = jwt.sign({ sub: ids[key], username: key, role });
+    }
+    await app.init();
+    for (const [key, role] of Object.entries(roles)) {
+      if (key === "inactive") continue;
+      const username = key === "manager" ? "manager@test.invalid" : key;
+      const login = await api()
+        .post("/api/v1/auth/login")
+        .send({ username, password })
+        .expect(200);
+      const { user, accessToken } = login.body.data;
+      expect(user).toMatchObject({ id: ids[key], role: { name: role } });
+      expect(user).not.toHaveProperty("passwordHash");
+      expect(accessToken).toEqual(expect.any(String));
+      tokens[key] = accessToken;
     }
     await database.query(
       "INSERT INTO assets (id, asset_code, name, category, is_active) VALUES ($1, 'WO-TEST-A', 'Test asset', 'test', true), ($2, 'WO-TEST-INACTIVE', 'Inactive', 'test', false)",
@@ -210,11 +221,6 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
 
   const api = () => request(app.getHttpServer());
   const base = "/api/v1/work-orders";
-  const creation = () => ({
-    assetId: ids.asset,
-    title: "Repair compressor",
-    breakdownTime: "2026-01-01T08:00:00+07:00",
-  });
   const auth = (key: string) => `Bearer ${tokens[key]}`;
 
   const assigned = async (assignedTechnicianId = ids.tech) => {
@@ -275,6 +281,124 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         .set("Authorization", auth("manager"))
         .expect(200)
     ).body.data;
+
+  describe("Manager and mobile corrective maintenance workflow", () => {
+    it("requires the username field for email login and refuses disabled accounts", async () => {
+      await api()
+        .post("/api/v1/auth/login")
+        .send({ email: "manager@test.invalid", password })
+        .expect(400);
+      await api()
+        .post("/api/v1/auth/login")
+        .send({ username: "inactive", password })
+        .expect(401);
+      const profile = await api()
+        .get("/api/v1/auth/me")
+        .set("Authorization", auth("manager"))
+        .expect(200);
+      expect(profile.body.data).toMatchObject({
+        id: ids.manager,
+        role: { name: "MAINTENANCE_MANAGER" },
+      });
+      expect(profile.body.data).not.toHaveProperty("passwordHash");
+    });
+
+    // ApiSyncGateway sends one operation per request, including dependent actions.
+    async function sendMobile(op: { operationUuid: string; targetId: string }) {
+      const response = await sync([op]).expect(200);
+      expect(response.body.data.results).toHaveLength(1);
+      const [receipt] = response.body.data.results;
+      expect(receipt).toMatchObject({
+        operationUuid: op.operationUuid,
+        retryable: expect.any(Boolean),
+      });
+      if (receipt.status === "SYNCED") {
+        expect(receipt.targetId).toBe(op.targetId);
+        expect(Number.isInteger(receipt.sequence)).toBe(true);
+        expect(receipt.sequence).toBeGreaterThanOrEqual(0);
+      }
+      return receipt;
+    }
+
+    async function startRepair() {
+      const assetId = randomUUID();
+      await database.query(
+        `INSERT INTO assets (id,asset_code,name,category,operating_hours)
+         VALUES ($1,$2,'Compressor','test',1200)`,
+        [assetId, `E2E-${assetId}`],
+      );
+      const now = Date.now();
+      const hoursAgo = (hours: number) =>
+        new Date(now - hours * 3600000).toISOString();
+      const created = await api()
+        .post(base)
+        .set("Authorization", auth("manager"))
+        .send({
+          assetId,
+          type: "CORRECTIVE",
+          title: "Repair compressor",
+          breakdownTime: hoursAgo(6),
+        })
+        .expect(201);
+      const wo = created.body.data;
+      expect(wo).toMatchObject({ status: "OPEN", createdById: ids.manager });
+      await api()
+        .patch(`${base}/${wo.id}/assign`)
+        .set("Authorization", auth("manager"))
+        .send({ assignedTechnicianId: ids.tech })
+        .expect(200);
+
+      const tasks = await api()
+        .get(`${base}/my-tasks`)
+        .query({ search: wo.workOrderCode, page: 1, limit: 20 })
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      expect(tasks.body.data.items).toMatchObject([
+        { id: wo.id, status: "ASSIGNED", assignedTechnicianId: ids.tech },
+      ]);
+      const mobile = await api()
+        .get(`${base}/${wo.id}`)
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      const { syncSequence } = mobile.body.data;
+      expect(syncSequence).toBe(wo.syncSequence + 1);
+      // Move the fixture's initial timeline back to allow elapsed offline hours.
+      await database.query(
+        "UPDATE work_orders SET created_at=$2 WHERE id=$1",
+        [wo.id, hoursAgo(6)],
+      );
+      await database.query(
+        `UPDATE work_order_status_history SET created_at =
+           CASE WHEN to_status='OPEN' THEN $2::timestamptz ELSE $3::timestamptz END
+         WHERE work_order_id=$1`,
+        [wo.id, hoursAgo(6), hoursAgo(5)],
+      );
+      const start = operation(mobile.body.data, "START_WORK_ORDER", {}, {
+        occurredAt: hoursAgo(4),
+      });
+      const receipt = await sendMobile(start);
+      expect(receipt).toMatchObject({
+        status: "SYNCED",
+        sequence: syncSequence + 1,
+        data: { workOrderId: wo.id, status: "IN_PROGRESS" },
+      });
+      return { id: wo.id as string, assetId, hoursAgo, start, receipt };
+    }
+
+    it("delivers the assigned repair and safely replays a mobile start after a lost response", async () => {
+      const { id, start, receipt } = await startRepair();
+      expect(await sendMobile(start)).toEqual({ ...receipt, replayed: true });
+      expect(await detail(id)).toMatchObject({
+        status: "IN_PROGRESS",
+        syncSequence: receipt.sequence,
+        startTime: start.occurredAt,
+      });
+      await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("otherTech"))
+        .expect(404);
+    });
+  });
 
   it("requires JWT/technician role, validates envelope and refuses an unauthorized Work Order", async () => {
     const wo = await assigned();
