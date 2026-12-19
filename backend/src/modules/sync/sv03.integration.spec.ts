@@ -398,6 +398,202 @@ postgresDescribe("SV03 Sync Reports Notifications HTTP + PostgreSQL", () => {
         .set("Authorization", auth("otherTech"))
         .expect(404);
     });
+
+    function followUp(
+      previous: { operationUuid: string; targetId: string },
+      type: string,
+      occurredAt: string,
+      payload: object = {},
+    ) {
+      return {
+        operationUuid: randomUUID(),
+        targetId: previous.targetId,
+        dependsOn: previous.operationUuid,
+        type,
+        occurredAt,
+        payload,
+      };
+    }
+
+    const repair = {
+      rootCause: "Worn bearings",
+      solution: "Replaced both bearings",
+      completionNotes: null,
+    };
+    const verify = (id: string, decision = "ACCEPT", actor = "manager") =>
+      api()
+        .patch(`${base}/${id}/verify`)
+        .set("Authorization", auth(actor))
+        .send({
+          decision,
+          verificationNotes:
+            decision === "ACCEPT" ? "Passed" : "Still vibrating",
+        });
+
+    it("blocks premature completion, issues stock once and closes a synced repair", async () => {
+      const { id, hoursAgo, start, receipt } = await startRepair();
+      const partId = randomUUID();
+      await database.query(
+        `INSERT INTO parts (id,part_code,name,category,current_stock,unit_price)
+         VALUES ($1,$2,'Bearing','test',3,12.35)`,
+        [partId, `P-${partId}`],
+      );
+      const stock = async () =>
+        (
+          await database.query("SELECT current_stock FROM parts WHERE id=$1", [
+            partId,
+          ])
+        )[0].current_stock;
+      const requestParts = followUp(start, "REQUEST_MATERIALS", hoursAgo(3), {
+        items: [{ partId, quantity: 2 }],
+        notes: null,
+      });
+      const pending = await sendMobile(requestParts);
+      expect(pending).toMatchObject({
+        status: "SYNCED",
+        sequence: receipt.sequence,
+        data: { status: "PENDING", requestId: expect.any(String) },
+      });
+      expect(await sendMobile(requestParts)).toEqual({
+        ...pending,
+        replayed: true,
+      });
+      const early = followUp(
+        requestParts,
+        "COMPLETE_WORK_ORDER",
+        hoursAgo(2),
+        repair,
+      );
+      const conflict = await sendMobile(early);
+      expect(conflict).toMatchObject({
+        status: "CONFLICT",
+        code: "HTTP_409",
+        retryable: false,
+      });
+      expect((await detail(id)).status).toBe("IN_PROGRESS");
+      expect(await stock()).toBe(3);
+
+      const approve = (role: string) =>
+        api()
+          .patch(`/api/v1/material-requests/${pending.data.requestId}/approve`)
+          .set("Authorization", auth(role));
+      await approve("tech").expect(403);
+      const approved = (await approve("warehouse").expect(200)).body.data;
+      expect(approved).toMatchObject({
+        status: "APPROVED",
+        resolvedById: ids.warehouse,
+        items: [{ partId, quantity: 2, transactionId: expect.any(String) }],
+      });
+      await approve("warehouse").expect(409);
+      expect(await stock()).toBe(1);
+      expect(
+        await database.query(
+          "SELECT id, stock_before, stock_after FROM part_transactions WHERE work_order_id=$1",
+          [id],
+        ),
+      ).toEqual([
+        {
+          id: approved.items[0].transactionId,
+          stock_before: 3,
+          stock_after: 1,
+        },
+      ]);
+
+      // A terminal conflict stays terminal. Reconcile with fresh detail and a new UUID.
+      expect(await sendMobile(early)).toEqual({ ...conflict, replayed: true });
+      const refreshed = await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      const complete = operation(
+        refreshed.body.data,
+        "COMPLETE_WORK_ORDER",
+        repair,
+        {
+          occurredAt: new Date().toISOString(),
+        },
+      );
+      const done = await sendMobile(complete);
+      expect(done).toMatchObject({
+        status: "SYNCED",
+        sequence: receipt.sequence + 1,
+        data: { status: "COMPLETED" },
+      });
+      await verify(id, "ACCEPT", "tech").expect(403);
+      const closed = (await verify(id).expect(200)).body.data;
+      expect(closed).toMatchObject({
+        status: "CLOSED",
+        verifiedById: ids.manager,
+        actualCostParts: "24.70",
+        rootCause: repair.rootCause,
+        solution: repair.solution,
+      });
+      expect(await sendMobile(complete)).toEqual({ ...done, replayed: true });
+      expect((await detail(id)).status).toBe("CLOSED");
+      expect(await stock()).toBe(1);
+    });
+
+    it("requires a fresh mobile sequence to restart a rejected repair", async () => {
+      const { id, start, hoursAgo } = await startRepair();
+      const complete = followUp(
+        start,
+        "COMPLETE_WORK_ORDER",
+        hoursAgo(1),
+        repair,
+      );
+      const done = await sendMobile(complete);
+      expect(done.status).toBe("SYNCED");
+      const rejected = (await verify(id, "REJECT").expect(200)).body.data;
+      expect(rejected).toMatchObject({
+        status: "REWORK_REQUIRED",
+        verifiedById: null,
+        completedTime: null,
+      });
+      const stale = operation(
+        rejected,
+        "START_WORK_ORDER",
+        {},
+        {
+          expectedSequence: done.sequence,
+          occurredAt: new Date().toISOString(),
+        },
+      );
+      expect(await sendMobile(stale)).toMatchObject({
+        status: "CONFLICT",
+        code: "HTTP_409",
+      });
+      const latest = await api()
+        .get(`${base}/${id}`)
+        .set("Authorization", auth("tech"))
+        .expect(200);
+      const restart = operation(
+        latest.body.data,
+        "START_WORK_ORDER",
+        {},
+        {
+          occurredAt: new Date().toISOString(),
+        },
+      );
+      expect(await sendMobile(restart)).toMatchObject({
+        status: "SYNCED",
+        data: { status: "IN_PROGRESS" },
+      });
+      const redo = followUp(
+        restart,
+        "COMPLETE_WORK_ORDER",
+        new Date().toISOString(),
+        {
+          ...repair,
+          solution: "Realigned shaft",
+        },
+      );
+      expect((await sendMobile(redo)).status).toBe("SYNCED");
+      expect((await verify(id).expect(200)).body.data).toMatchObject({
+        status: "CLOSED",
+        solution: "Realigned shaft",
+        startTime: start.occurredAt,
+      });
+    });
   });
 
   it("requires JWT/technician role, validates envelope and refuses an unauthorized Work Order", async () => {
