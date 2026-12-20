@@ -11,12 +11,14 @@ import { command, shell, openApp, submit, waitFor, screenshot } from './verify_a
 import { signIn, press, workScreen, emulatorWarnings } from './android_work_order_ui.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const output = join(root, 'mobile/build/verification/week7-20261219');
+const runLabel = process.env.MOBILE_LAN_RUN || 'week7-20261219';
+assert.match(runLabel, /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'MOBILE_LAN_RUN must be a simple folder name.');
+const output = join(root, 'mobile/build/verification', runLabel);
 const apk = join(root, 'mobile/build/app/outputs/flutter-apk/app-debug.apk');
 const pkg = 'com.example.smart_cmms_mobile';
 const base = process.env.MOBILE_API_BASE_URL;
 const report = { startedAt: new Date().toISOString(), mode: 'native-android-lan-readiness',
-  base, serial: process.env.ANDROID_SERIAL, checks: [], fullWebMobileFlowAccepted: false,
+  runLabel, base, serial: process.env.ANDROID_SERIAL, checks: [], fullWebMobileFlowAccepted: false,
   physicalAndroidTested: false, iosTested: false, emulatorWarnings };
 function save() { writeFileSync(join(output, 'android-lan-report.json'), JSON.stringify(report, null, 2)); }
 async function stage(name, action) {
@@ -65,7 +67,7 @@ async function main() {
     }
     await submit(process.env.MOBILE_TECH_USERNAME || 'mobile_tech', process.env.MOBILE_TECH_PASSWORD);
     await waitFor(xml => xml.includes(profile), 'Fresh Android LAN login did not reach the technician profile.');
-    screenshot('week7-20261219/android-lan-home.png');
+    screenshot(`${runLabel}/android-lan-home.png`);
   });
   await stage('Restart restores the session and downloads assigned work over LAN', async () => {
     await openApp();
@@ -73,13 +75,13 @@ async function main() {
     await press('Công việc được giao');
     await waitFor(xml => xml.includes('Công việc được giao') && xml.includes('Tất cả') &&
       (xml.includes('WO-') || xml.includes('Chưa có công việc phù hợp')), 'Assigned work list did not load.');
-    screenshot('week7-20261219/android-lan-assigned.png');
+    screenshot(`${runLabel}/android-lan-assigned.png`);
   });
   await stage('Offline assigned cache survives another process restart', async () => {
     await network(false); await signIn();
     await press('Công việc được giao');
     await waitFor(xml => xml.includes('Dữ liệu đã tải về'), 'Offline assigned list did not show its saved-data timestamp.');
-    screenshot('week7-20261219/android-lan-offline.png');
+    screenshot(`${runLabel}/android-lan-offline.png`);
     shell('am', 'force-stop', pkg);
     const dbFile = join(output, 'lan-cache.db');
     command(['exec-out', 'run-as', pkg, 'ls', 'databases/smart_cmms_offline_v1.db']);

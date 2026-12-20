@@ -13,9 +13,11 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 if (existsSync(join(root, '.env'))) loadEnvFile(join(root, '.env'));
 const base = process.env.MOBILE_API_BASE_URL;
 const webUrl = process.env.MOBILE_WEB_BASE_URL;
-const output = join(root, 'mobile/build/verification/week7-20261219');
+const runLabel = process.env.MOBILE_LAN_RUN || 'week7-20261219';
+assert.match(runLabel, /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'MOBILE_LAN_RUN must be a simple folder name.');
+const output = join(root, 'mobile/build/verification', runLabel);
 const report = { startedAt: new Date().toISOString(), mode: 'real-web-lan-integration-gate',
-  api: base, web: webUrl, checks: [], blockers: [], fullFlowAccepted: false,
+  runLabel, api: base, web: webUrl, checks: [], blockers: [], fullFlowAccepted: false,
   physicalAndroidTested: false, iosTested: false };
 let page;
 function save() { writeFileSync(join(output, 'web-lan-report.json'), JSON.stringify(report, null, 2)); }
