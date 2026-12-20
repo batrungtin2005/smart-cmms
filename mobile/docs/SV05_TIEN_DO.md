@@ -1,6 +1,16 @@
-# SV05 — Tiến độ mobile tuần 1–6
+# SV05 — Tiến độ mobile tuần 1–7
 
-**Cập nhật cho nhiệm vụ:** Thứ Bảy 12/12/2026. **Nhánh hiện tại:** `docs/sv05-apk-demo`.
+**Cập nhật mới nhất:** Chốt mobile ngày 20/12/2026, nhánh local `docs/sv05-week7-handoff`. [Báo cáo bàn giao tuần 7](SV05_WEEK7_HANDOFF_2026-12-20.md).
+
+## Tuần 7 — Chốt kiểm thử/bàn giao 20/12/2026
+
+- Đã có phần ngày 17 (PR #75) và ngày 18 (PR #79) trên develop `f2cc0df`. Analyzer sạch, **304 test đạt**, 4 bộ live opt-in bỏ qua.
+- APK debug 1.0.0+2 mới qua IP LAN `192.168.1.135:3001`: **4/4 nhóm Android API 30 đạt**, gồm đối chiếu APK, đăng nhập mới, khôi phục phiên/tải công việc và cache offline qua mở lại.
+- Chrome thật vẫn bị HTTP 400 khi Web gửi `email` thay `username`. Luồng Web tạo/giao phiếu, duyệt kho và CLOSED chưa nghiệm thu; cần SV04 sửa rồi SV05 kiểm tra tiếp.
+- PR #81 ngày 19 còn Open; workflow develop chưa có `mobile-checks`. Phần QA/CI/release của ngày 20 thuộc SV06/lead, không xác nhận thay bằng test mobile local.
+- Minh chứng ngày 20 lưu riêng, giữ nguyên kết quả ngày 19; nhánh bàn giao ngày 20 chưa push. Điện thoại thật/iOS vẫn chưa kiểm thử.
+
+**Mốc lịch sử bên dưới:** Thứ Bảy 12/12/2026, nhánh `docs/sv05-apk-demo` và các đợt trước.
 
 ## Tuần 6 — Thứ Bảy 12/12/2026
 

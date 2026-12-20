@@ -65,3 +65,13 @@ Kiểm tra này xác nhận cài đúng APK, đăng nhập mới, khôi phục p
 Nếu cần gửi vật tư khi mất mạng, thử thêm biến thể: tạo yêu cầu offline → mở lại giữ UUID → có mạng gửi một lần → Web duyệt → tải vật tư → tiếp tục hoàn thành offline. Không dùng kết quả gọi API trực tiếp để đánh dấu các bước Web đã đạt.
 
 Minh chứng máy đọc được, ảnh, database và APK nằm trong `mobile/build/verification/week7-20261219/` (đã bỏ qua Git). Chỉ đưa báo cáo/ảnh đã kiểm tra vào `mobile/docs/` khi bàn giao. Chưa chạy lệnh push; chờ hướng dẫn của bạn.
+
+## Lưu riêng lượt kiểm tra mới
+
+Các IP/lệnh phía trên ghi lại lượt ngày 19. [Kết quả mới ngày 20](docs/SV05_WEEK7_HANDOFF_2026-12-20.md) dùng IP `192.168.1.135`. Đổi `-LanIp` theo Wi-Fi hiện tại và đặt biến này trong terminal chạy công cụ để giữ nguyên minh chứng cũ:
+
+```powershell
+$env:MOBILE_LAN_RUN='week7-20261220'
+```
+
+Hai công cụ Web/Android sẽ ghi JSON, ảnh và snapshot vào `mobile/build/verification/<MOBILE_LAN_RUN>/`. Bỏ biến thì giữ thư mục mặc định ngày 19. Với Chrome, cũng đổi `--user-data-dir` sang profile thử riêng cho lượt mới; không dùng profile cá nhân.

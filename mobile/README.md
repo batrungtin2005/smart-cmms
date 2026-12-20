@@ -368,3 +368,7 @@ Nhánh `test/sv05-sunday-demo` từ develop `bbba308`. Dựng PostgreSQL/Redis/A
 ## Thứ Năm 17/12 — widget test tuần 7
 
 Bổ sung **40 widget test** cho đăng nhập và tra cứu tài sản; sửa tràn hướng dẫn quyền camera trên màn hình nhỏ/chữ 150%. Analyzer sạch, **271 test đạt**, 4 bộ live opt-in được bỏ qua; lượt này dùng dữ liệu/camera mô phỏng. Xem [kết quả, ảnh render và cách chia hai lần đẩy](docs/SV05_WEEK7_WIDGETS_2026-12-17.md).
+
+## Chốt bàn giao mobile 20/12 — tuần 7
+
+Develop `f2cc0df` đã có các test ngày 17–18: analyzer sạch, **304 test đạt**, 4 bộ live opt-in bỏ qua. APK mới qua LAN đạt 4 nhóm native trên Android API 30; Web vẫn HTTP 400 khi đăng nhập nên chưa nghiệm thu trọn luồng. Xem [báo cáo/ảnh và trách nhiệm phối hợp](docs/SV05_WEEK7_HANDOFF_2026-12-20.md).
