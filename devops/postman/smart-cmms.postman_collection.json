@@ -106,6 +106,22 @@
       "value": ""
     },
     {
+      "key": "occurredAt",
+      "value": ""
+    },
+    {
+      "key": "opUuid",
+      "value": ""
+    },
+    {
+      "key": "syncSequence",
+      "value": ""
+    },
+    {
+      "key": "syncWoId",
+      "value": ""
+    },
+    {
       "key": "tech2Id",
       "value": ""
     },
@@ -3887,6 +3903,443 @@
                       "const d = pm.response.json().data;",
                       "pm.test('Trạng thái thiết bị', () => pm.expect(d.status).to.eql('OPERATIONAL'));",
                       "pm.test('Số lần hỏng', () => pm.expect(Number(d.totalFailures)).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.4 Sync - đồng bộ offline",
+          "description": "Idempotency và xung đột của POST /sync/batch. Tình huống chạy đồng thời nằm ở devops/conflict-tests.",
+          "item": [
+            {
+              "name": "Tạo phiếu để đồng bộ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Đồng bộ offline {{runId}}\",\n  \"type\": \"CORRECTIVE\",\n  \"priority\": \"HIGH\",\n  \"breakdownTime\": \"{{breakdownTime}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('syncWoId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Giao phiếu cho KTV",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{syncWoId}}/assign",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assignedTechnicianId\": \"{{tech2Id}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV tải phiếu trước khi mất mạng",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/{{syncWoId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có syncSequence', () => pm.expect(Number.isInteger(d.syncSequence)).to.be.true);",
+                      "pm.collectionVariables.set('syncSequence', d.syncSequence);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Đồng bộ thao tác bắt đầu → SYNCED",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kết quả SYNCED', () => pm.expect(d.results[0].status).to.eql('SYNCED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Gửi lại cùng UUID → trả kết quả cũ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Vẫn SYNCED', () => pm.expect(d.results[0].status).to.eql('SYNCED'));",
+                      "pm.test('Đánh dấu replayed', () => pm.expect(d.results[0].replayed).to.eql(true));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cùng UUID, nội dung khác → CONFLICT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"PAUSE_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {\n        \"reason\": \"Khác\"\n      }\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Mã IDEMPOTENCY_KEY_REUSED', () => pm.expect(d.results[0].code).to.eql('IDEMPOTENCY_KEY_REUSED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Sequence cũ → CONFLICT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"PAUSE_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {\n        \"reason\": \"Chờ vật tư\"\n      }\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kết quả CONFLICT', () => pm.expect(d.results[0].status).to.eql('CONFLICT'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được giao → CONFLICT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{techToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kết quả CONFLICT', () => pm.expect(d.results[0].status).to.eql('CONFLICT'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lô rỗng → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": []\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Quản lý không dùng API đồng bộ → 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
                     ]
                   }
                 }
