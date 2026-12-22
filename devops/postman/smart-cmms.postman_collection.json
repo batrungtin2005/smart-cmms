@@ -102,6 +102,10 @@
       "value": ""
     },
     {
+      "key": "measuredAt",
+      "value": ""
+    },
+    {
       "key": "mrId",
       "value": ""
     },
@@ -111,6 +115,18 @@
     },
     {
       "key": "opUuid",
+      "value": ""
+    },
+    {
+      "key": "pmTempId",
+      "value": ""
+    },
+    {
+      "key": "pmTimeId",
+      "value": ""
+    },
+    {
+      "key": "pmUsageId",
       "value": ""
     },
     {
@@ -127,6 +143,10 @@
     },
     {
       "key": "tech2Token",
+      "value": ""
+    },
+    {
+      "key": "today",
       "value": ""
     },
     {
@@ -4334,6 +4354,640 @@
                     ]
                   }
                 },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.5 Lịch bảo dưỡng và số đo (TC-03)",
+          "description": "3 kiểu lịch: theo ngày, theo giờ vận hành, theo ngưỡng nhiệt độ. Số đo vượt ngưỡng tự sinh phiếu.",
+          "item": [
+            {
+              "name": "Lịch theo ngày, đến hạn hôm nay",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Bảo dưỡng 30 ngày {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"TIME_BASED\",\n  \"intervalDays\": 30,\n  \"nextDueDate\": \"{{today}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Ngày theo giờ Việt Nam, khớp cách backend tính ngày đến hạn",
+                      "pm.collectionVariables.set('today', new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kiểu lịch', () => pm.expect(d.scheduleType).to.eql('TIME_BASED'));",
+                      "pm.collectionVariables.set('pmTimeId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch theo ngày xuất hiện trong danh sách đến hạn",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/due?assetId={{woAssetId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có lịch vừa tạo', () => pm.expect(d.items.some(i => i.id === pm.collectionVariables.get('pmTimeId'))).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tắt lịch theo ngày",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules/{{pmTimeId}}/activation",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isActive\": false,\n  \"expectedRevision\": 1\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tắt lịch với revision cũ → 409",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules/{{pmTimeId}}/activation",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isActive\": true,\n  \"expectedRevision\": 1\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch theo giờ vận hành (mốc 500 h)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Thay dầu 500 h {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"USAGE_BASED\",\n  \"intervalHours\": 500,\n  \"nextDueHours\": 500\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('pmUsageId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập 499 h → chưa đến hạn",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"OPERATING_HOURS\",\n  \"value\": 499\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date(Date.now() - 2000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Đánh giá thành công', () => pm.expect(d.evaluationStatus).to.eql('SUCCEEDED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Chưa sinh phiếu ở 499 h",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/{{pmUsageId}}/work-orders",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Số phiếu do lịch sinh = 0', () => pm.expect(d.meta.total).to.eql(0));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập 505 h → vượt mốc",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"OPERATING_HOURS\",\n  \"value\": 505\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date(Date.now() - 1000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tự sinh 1 phiếu ở 505 h",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/{{pmUsageId}}/work-orders",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Số phiếu do lịch sinh = 1', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập giờ vận hành giảm → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"OPERATING_HOURS\",\n  \"value\": 100\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch theo ngưỡng nhiệt độ (85 °C)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Quá nhiệt ổ bi {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"CONDITION_BASED\",\n  \"conditionParameter\": \"TEMPERATURE\",\n  \"conditionThreshold\": 85,\n  \"conditionOperator\": \">=\",\n  \"maxReadingAgeMinutes\": 60,\n  \"cooldownMinutes\": 60,\n  \"measurementLocation\": \"Ổ bi trước\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('pmTempId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập 88 °C → vượt ngưỡng",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"TEMPERATURE\",\n  \"value\": 88\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date(Date.now() - 1000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tự sinh 1 phiếu do quá nhiệt",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/{{pmTempId}}/work-orders",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Số phiếu do lịch sinh = 1', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Số đo của thiết bị",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/assets/{{woAssetId}}/readings?parameter=TEMPERATURE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có 1 số đo nhiệt độ', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch thiếu chu kỳ → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Thiếu chu kỳ {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"TIME_BASED\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được tạo lịch → 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"KTV {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"TIME_BASED\",\n  \"intervalDays\": 30,\n  \"nextDueDate\": \"{{today}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
                 {
                   "listen": "test",
                   "script": {
