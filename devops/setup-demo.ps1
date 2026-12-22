@@ -53,6 +53,9 @@ if (-not (Test-Path .env)) {
 }
 $env:DB_NAME = Get-Setting 'DB_NAME' 'smart_cmms_db'
 $env:DB_USERNAME = Get-Setting 'DB_USERNAME' 'postgres'
+if ((Get-Setting 'DB_SYNCHRONIZE' 'false') -eq 'true') {
+    Write-Host 'CẢNH BÁO: .env đang đặt DB_SYNCHRONIZE=true, TypeORM sẽ xóa index của schema chính thức. Nên đổi thành false.' -ForegroundColor Yellow
+}
 
 Step '2/6 Khởi động PostgreSQL, Redis, pgAdmin'
 docker compose up -d --wait
@@ -63,11 +66,20 @@ if ((Get-SqlValue 'postgres' "SELECT count(*) FROM pg_database WHERE datname = '
     Write-Host "Đã tạo database $($env:DB_NAME)"
 }
 
+$tables = Get-SqlValue $env:DB_NAME "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"
+if ($tables -eq '0') {
+    Invoke-SqlFile 'backend/src/database/smart_cmms_db.sql'
+    Write-Host "Đã nạp schema chính thức vào $($env:DB_NAME)"
+}
+elseif ((Get-SqlValue $env:DB_NAME "SELECT to_regclass('public.notifications') IS NULL") -eq 't') {
+    Fail "Database $($env:DB_NAME) do TypeORM tự tạo nên thiếu bảng (notifications...). Đặt DB_NAME khác trong .env rồi chạy lại; script không xóa dữ liệu cũ."
+}
+
 Step '3/6 Cài thư viện'
 if ($SkipInstall) { Write-Host 'Bỏ qua (-SkipInstall)' }
 else { npm ci --no-audit --no-fund; Assert-Exit 'npm ci thất bại' }
 
-Step '4/6 Build backend và tạo bảng + tài khoản admin'
+Step '4/6 Build backend và tạo tài khoản admin'
 npm run build:backend
 Assert-Exit 'Build backend thất bại'
 # Dùng cổng trống để không đụng backend đang chạy ở cổng 3000
@@ -76,7 +88,7 @@ $listener.Start(); $tempPort = $listener.LocalEndpoint.Port; $listener.Stop()
 $log = [System.IO.Path]::GetTempFileName()
 $errorLog = [System.IO.Path]::GetTempFileName()
 $oldPort = $env:APP_PORT; $oldSync = $env:DB_SYNCHRONIZE
-$env:APP_PORT = "$tempPort"; $env:DB_SYNCHRONIZE = 'true'
+$env:APP_PORT = "$tempPort"; $env:DB_SYNCHRONIZE = 'false'
 $ready = $false
 $backend = $null
 try {
@@ -95,7 +107,7 @@ finally {
     Remove-Item $log, $errorLog -ErrorAction SilentlyContinue
 }
 if (-not $ready) { Fail 'Backend không khởi động được (log ở trên).' }
-Write-Host "Đã tạo bảng trong database $($env:DB_NAME)"
+Write-Host "Backend khởi động được với database $($env:DB_NAME)"
 
 Step '5/6 Seed dữ liệu'
 npm run seed:zentech --workspace=backend

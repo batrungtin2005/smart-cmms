@@ -2,7 +2,7 @@
 # =============================================================================
 # SMART CMMS - DỰNG MÔI TRƯỜNG DEMO BẰNG 1 LỆNH (SV06) - macOS / Linux / Git Bash
 #
-#   ./devops/setup-demo.sh                 dựng Docker + bảng + 300 thiết bị + 1.000 phiếu
+#   ./devops/setup-demo.sh                 dựng Docker + schema + 300 thiết bị + 1.000 phiếu
 #   ./devops/setup-demo.sh --test-users    thêm tài khoản qa_* cho Postman / conflict-test
 #   ./devops/setup-demo.sh --skip-install  bỏ qua npm ci
 #
@@ -46,6 +46,9 @@ if [ ! -f .env ]; then
   cp .env.example .env
   echo "Đã tạo .env từ .env.example"
 fi
+if [ "$(setting DB_SYNCHRONIZE false)" = true ]; then
+  echo "CẢNH BÁO: .env đang đặt DB_SYNCHRONIZE=true, TypeORM sẽ xóa index của schema chính thức. Nên đổi thành false."
+fi
 
 export DB_NAME="$(setting DB_NAME smart_cmms_db)"
 export DB_USERNAME="$(setting DB_USERNAME postgres)"
@@ -58,15 +61,23 @@ if [ "$(psql_db -d postgres -Atc "SELECT count(*) FROM pg_database WHERE datname
   echo "Đã tạo database $DB_NAME"
 fi
 
+TABLES="$(psql_db -d "$DB_NAME" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
+if [ "$TABLES" = 0 ]; then
+  psql_db -q -1 -d "$DB_NAME" < backend/src/database/smart_cmms_db.sql >/dev/null 2>&1 || die "Không nạp được smart_cmms_db.sql"
+  echo "Đã nạp schema chính thức vào $DB_NAME"
+elif [ "$(psql_db -d "$DB_NAME" -Atc "SELECT to_regclass('public.notifications') IS NULL")" = t ]; then
+  die "Database $DB_NAME do TypeORM tự tạo nên thiếu bảng (notifications...). Đặt DB_NAME khác trong .env rồi chạy lại; script không xóa dữ liệu cũ."
+fi
+
 step "3/6 Cài thư viện"
 if [ "$SKIP_INSTALL" = 1 ]; then echo "Bỏ qua (--skip-install)"; else npm ci --no-audit --no-fund; fi
 
-step "4/6 Build backend và tạo bảng + tài khoản admin"
+step "4/6 Build backend và tạo tài khoản admin"
 npm run build:backend
 # Dùng cổng trống để không đụng backend đang chạy ở cổng 3000
 TEMP_PORT="$(node -e 'const s=require("net").createServer().listen(0,()=>{console.log(s.address().port);s.close()})')"
 LOG_FILE="$(mktemp)"
-(cd backend && APP_PORT="$TEMP_PORT" DB_SYNCHRONIZE=true exec node dist/main) >"$LOG_FILE" 2>&1 &
+(cd backend && APP_PORT="$TEMP_PORT" DB_SYNCHRONIZE=false exec node dist/main) >"$LOG_FILE" 2>&1 &
 BACKEND_PID=$!
 trap 'kill "$BACKEND_PID" 2>/dev/null || true; rm -f "$LOG_FILE"' EXIT
 READY=0
@@ -78,7 +89,7 @@ done
 if [ "$READY" != 1 ]; then tail -n 30 "$LOG_FILE" >&2; die "Backend không khởi động được (log ở trên)."; fi
 kill "$BACKEND_PID" 2>/dev/null || true
 wait "$BACKEND_PID" 2>/dev/null || true
-echo "Đã tạo bảng trong database $DB_NAME"
+echo "Backend khởi động được với database $DB_NAME"
 
 step "5/6 Seed dữ liệu"
 npm run seed:zentech --workspace=backend
