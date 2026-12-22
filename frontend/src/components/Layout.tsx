@@ -78,10 +78,10 @@ export default function Layout() {
   const fetchNotifications = useCallback(async () => {
     setLoadingNotif(true);
     try {
-      const res = await apiClient.get("/notifications", {
+      const res: any = await apiClient.get("/notifications", {
         params: { page: 1, limit: 20 },
       });
-      const payload = res.data?.data ?? res.data;
+      const payload = res?.data ?? res;
       setNotifications(payload?.items ?? []);
       setUnreadCount(Number(payload?.unread) || 0);
     } catch {
