@@ -1,58 +1,54 @@
 # BÁO CÁO KIỂM THỬ NGHIỆM THU – SMART CMMS (SV06)
 
-- **Phiên bản kiểm thử:** nhánh `develop`, commit `cd76110` (09/12/2026)
-- **Môi trường:** macOS, Docker Compose (PostgreSQL 16, Redis 7), Node 20, backend chạy bằng `npm run start:prod` trên database mới
-- **Dữ liệu:** `npm run seed:zentech` (300 thiết bị) + `devops/seed/seed_1000_work_orders.sql` (1.000 phiếu, 6 tháng) + `devops/postman/seed-test-users.sql`
-- **Người thực hiện:** SV06 (QA & DevOps)
+- **Ngày kiểm thử:** 22/12/2026, nhánh `develop` commit `b3c0077`
+- **Môi trường:** Docker Compose (PostgreSQL 16, Redis 7), schema `smart_cmms_db.sql`, `DB_SYNCHRONIZE=false`
+- **Dữ liệu:** 300 thiết bị (`seed:zentech`) + 1.000 phiếu trong 6 tháng (`seed_1000_work_orders.sql`) + tài khoản `qa_*`
+- **Backend khi kiểm thử** có thêm bản sửa BUG-06 (nhánh `fix/sv06-asset-enum-restart`)
 
-## 1. Tổng hợp
+## 1. Kết luận
 
-| Hạng mục | Kết quả |
-|---|---|
-| Bộ API Postman/Newman (82 request) | **289/289** assertion đạt – [evidence/newman-summary.txt](evidence/newman-summary.txt) |
-| Kiểm thử xung đột (6 tình huống) | **19/19** kiểm tra đạt, lặp 6 lần ổn định – [evidence/conflict-test-output.txt](evidence/conflict-test-output.txt) |
-| Seed 300 thiết bị + 1.000 phiếu | Chạy thành công trên schema hiện tại |
-| Build `start:prod` | Đạt (sau khi sửa #33) |
-| CI GitHub Actions trên `develop` | Xanh tại `cd76110` |
+**API đạt 7 tiêu chí, nhưng Web chưa sẵn sàng để demo.** Không đăng nhập được Web, và 4 trang (Dashboard, Báo cáo, Work Orders, Lịch bảo dưỡng) hiển thị 0 dù API trả đủ dữ liệu. Cần SV04 sửa WEB-01 và WEB-02 trước buổi nghiệm thu.
 
-## 2. Kết quả theo 7 tiêu chí nghiệm thu
+## 2. Kết quả các bộ test
 
-Cột **Ảnh minh chứng** là ảnh giao diện cần chụp lúc demo, lưu vào thư mục `evidence/` theo đúng tên file.
+| Bộ test | Kết quả | Ghi chú |
+|---|---|---|
+| Newman / Postman (178 request) | **624/624** đạt | [log](evidence/newman-summary.txt); collection ở nhánh `test/sv06-postman-update` |
+| Kiểm thử xung đột (6 tình huống) | **19/19** đạt | [log](evidence/conflict-test-output.txt) |
+| Backend Jest + PostgreSQL | **348/348** đạt | Phải chạy `--runInBand` như CI |
+| Frontend Vitest | **9/9** đạt | Node 20. Node 26 trượt cả 9 do `localStorage`, không phải lỗi code |
+| Mobile `flutter analyze` / `flutter test` | Không cảnh báo / **304** đạt, 4 bỏ qua | Flutter 3.47.9; 4 test live cần backend thật |
 
-| Mã | Tiêu chí | Kết quả phía server (SV06 đã kiểm tra) | Trạng thái | Ảnh minh chứng |
+Vitest và Jest dùng API giả hoặc không mở giao diện, nên không phát hiện được các lỗi Web ở mục 4.
+
+## 3. Kết quả theo 7 tiêu chí nghiệm thu
+
+| Mã | Tiêu chí | API | Web | Bằng chứng |
 |---|---|---|---|---|
-| TC-01 | 300 thiết bị | `seed:zentech` chèn 300 thiết bị. `GET /assets?page=1&limit=20` 12 ms, tìm `AST-150` 6 ms, ảnh QR `AST-150` 20 ms | ✅ Đạt (API) | `tc01-danh-sach-thiet-bi.png`, `tc01-qr-ast-150.png` |
-| TC-02 | 1.000 Work Orders | Seed sinh đủ 1.000 phiếu (CLOSED 806, CANCELLED 65, COMPLETED 61, OPEN 27…). Lọc `status=CLOSED&limit=100` 21 ms, lọc theo khoảng ngày 12 ms | ✅ Đạt (API) | `tc02-danh-sach-phieu.png`, `tc02-loc-trang-thai.png` |
-| TC-03 | 3 kiểu lịch bảo dưỡng | Không thuộc phạm vi kiểm thử tự động của SV06; chờ demo của SV03/SV04 | ⏳ Chờ demo | `tc03-lich-thoi-gian.png`, `tc03-lich-gio-chay.png`, `tc03-lich-nguong.png` |
-| TC-04 | Đồng bộ Offline/Online | API `POST /sync/batch` nhận lô thao tác offline, trả `SYNCED`; gửi lại không xử lý lặp (CF-03) | ✅ Đạt (API), chờ demo app SV05 | `tc04-offline-pending.png`, `tc04-online-synced.png` |
-| TC-05 | Xử lý xung đột | CF-01…CF-06: phụ tùng cuối cùng chỉ xuất 1 lần, tồn = 0 không âm; người sau nhận 409 rõ ràng; phiếu giao lại → KTV cũ `CONFLICT` | ✅ Đạt | `tc05-thong-bao-xung-dot.png`, `tc05-log-giao-dich-kho.png` |
-| TC-06 | MTTR & MTBF | Seed 489 lần hỏng, MTTR toàn hệ thống 4,29 h; API `/history` khớp số liệu tính bằng SQL (kiểm tra ở tuần 4) | ✅ Đạt (API), chờ ảnh Dashboard SV04 | `tc06-dashboard-kpi.png` |
-| TC-07 | CI/CD tự động | Mỗi PR vào `develop` chạy `ci.yml` (lint, test, build). 20 lượt gần nhất: 17 xanh, 3 đỏ (đã sửa trên PR) | ✅ Đạt | `tc07-github-actions.png` |
+| TC-01 | 300 thiết bị | ✅ | ✅ | Trang Tài sản hiện danh sách và cây vị trí. Danh sách 7 ms, tìm `AST-150` 10 ms, ảnh QR 23 ms |
+| TC-02 | 1.000 Work Orders | ✅ | ❌ WEB-02 | API trả đủ phiếu, lọc `CLOSED` 100 dòng 11 ms. Trang Work Orders hiện "0 phiếu" |
+| TC-03 | 3 kiểu lịch bảo dưỡng | ✅ | ❌ WEB-02 | Lịch theo ngày vào danh sách đến hạn; 505 h (mốc 500) và 88 °C (ngưỡng 85) đều tự sinh 1 phiếu. Trang Lịch hiện "0" |
+| TC-04 | Đồng bộ Offline/Online | ✅ | – | `SYNCED`, gửi lại trả `replayed`. Chưa chạy trên điện thoại thật trong đợt này |
+| TC-05 | Xử lý xung đột | ✅ | – | CF-01…CF-06 đạt, không có phụ tùng tồn âm |
+| TC-06 | MTTR & MTBF | ✅ | ❌ WEB-02 | API: 488 lần hỏng, MTTR 4,27 h, MTBF 5.750,95 h. Dashboard hiện "N/A" |
+| TC-07 | CI/CD | ✅ | – | CI xanh tại `b3c0077` |
 
-## 3. Lỗi phát hiện trong quá trình kiểm thử
+## 4. Lỗi đang mở
 
-| Mã | Mô tả | Issue | Trạng thái |
-|---|---|---|---|
-| BUG-01 | API SV02 không yêu cầu đăng nhập | #17 | Đã sửa, đã kiểm tra lại |
-| BUG-02 | WorkOrder entity chưa đăng ký, backend không khởi động | #18 | Đã sửa |
-| BUG-03 | Seed lỗi kiểu enum, không chèn được 300 thiết bị | #19 | Đã sửa, đã kiểm tra lại |
-| BUG-04 | Chưa có seed roles/users, hệ thống mới không đăng nhập được | #20 | Đã sửa |
-| BUG-05 | `start:prod` lỗi `Cannot find module dist/main` | #33 | Đã sửa, đã kiểm tra lại 09/12 |
+| Mã | Mức | Mô tả | Cách sửa | Phụ trách |
+|---|---|---|---|---|
+| WEB-01 | **Chặn demo** | Đăng nhập Web luôn lỗi 400: `Login.tsx` gửi `email`, API cần `username` | Gửi `{ username, password }` (`username` nhận cả email) | SV04 |
+| WEB-02 | **Chặn demo** | Dashboard, Reports, WorkOrders, Schedules hiện 0: `apiClient` đã bóc lớp `data`, các trang đọc `.data` thêm lần nữa | Đọc `res.items`, `res.summary` trực tiếp | SV04 |
+| WEB-03 | Cao | `WorkOrders.tsx:333` gọi `/users` → 404, không tải được danh sách KTV | Đổi thành `/auth/users` | SV04 |
+| WEB-04 | Cao | Trang Yêu cầu Vật tư hiện `-` ở cột phụ tùng, số lượng 0: trang đọc `item.part`, API trả mảng `items` | Đọc `items[].part` | SV04 |
+| WEB-05 | Trung bình | `api-client.ts` đọc `VITE_API_URL`, `.env.example` đặt `VITE_API_BASE_URL` nên không đổi được địa chỉ API | Thống nhất một tên biến | SV04 |
+| BUG-06 | Cao | `DB_SYNCHRONIZE=true`: backend không khởi động được từ lần thứ hai (`cannot drop type assets_status_enum_old`) | Đã sửa ở `fix/sv06-asset-enum-restart`, chờ merge | SV06 / SV02 |
+| BUG-07 | Cao | Bảng do TypeORM tự tạo thiếu `notifications` và tài khoản hệ thống PM: lịch không sinh phiếu, `GET /notifications` lỗi 500 | Nạp `smart_cmms_db.sql`, `DB_SYNCHRONIZE=false`; đã làm trong `chore/sv06-one-click-setup-scripts`, chờ merge | SV06 |
 
-Ghi chú 09/12: test "Cập nhật thông tin thiết bị" trượt 409 vì backend mới cấm sửa `operatingHours` trực tiếp (phải qua chỉ số đồng hồ, commit `6473c0a`). Đây là quy tắc nghiệp vụ mới, không phải lỗi: đã sửa test và thêm test kiểm tra quy tắc này.
+Các lỗi BUG-01 đến BUG-05 (#17, #18, #19, #20, #33) đã sửa và đóng; chi tiết ở [02_api_test_cases.md](02_api_test_cases.md).
 
-## 4. Kết luận
+## 5. Chưa kiểm thử
 
-Phía server đáp ứng các tiêu chí TC-01, 02, 05, 07 và phần API của TC-04, 06. Còn lại cần ảnh giao diện Web/Mobile lúc demo (TC-03, TC-04, TC-06) do SV03, SV04, SV05 phụ trách.
-
-## 5. Cách chạy lại toàn bộ
-
-```bash
-docker compose up -d
-cd backend && npm run build && npm run start:prod   # cửa sổ riêng
-npm run seed:zentech
-docker exec -i smart_cmms_postgres psql -U postgres -d smart_cmms_db < devops/seed/seed_1000_work_orders.sql
-docker exec -i smart_cmms_postgres psql -U postgres -d smart_cmms_db < devops/postman/seed-test-users.sql
-npx newman@6 run devops/postman/smart-cmms.postman_collection.json -e devops/postman/local.postman_environment.json
-node devops/conflict-tests/conflict-test.mjs
-```
+- App mobile trên điện thoại Android thật (TC-04), do SV05 thực hiện.
+- `setup-demo.ps1` mới kiểm tra cú pháp, chưa chạy trên Windows.
+- Ảnh chụp giao diện: chụp lại sau khi WEB-01 và WEB-02 được sửa.
