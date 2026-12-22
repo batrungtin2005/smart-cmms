@@ -6,7 +6,22 @@ Tài liệu hướng dẫn khởi chạy môi trường sạch và trình tự k
 
 ## 1. Khởi chạy hệ thống từ dữ liệu sạch
 
-1. Tạo file môi trường (nếu chưa có):
+### Cách nhanh: 1 lệnh
+
+- Linux/macOS/Git Bash:
+```bash
+./devops/setup-demo.sh
+```
+- Windows PowerShell:
+```powershell
+powershell -ExecutionPolicy Bypass -File devops\setup-demo.ps1
+```
+
+Script tạo `.env`, chạy Docker, nạp schema, tạo tài khoản `admin`, seed 300 thiết bị và 1.000 Work Orders rồi kiểm tra số lượng. Sau đó chạy `npm run dev:backend` và làm tiếp từ bước 6.
+
+### Làm thủ công
+
+1. Tạo file môi trường (nếu chưa có), giữ `DB_SYNCHRONIZE=false`:
 ```bash
 cp .env.example .env
 # PowerShell: Copy-Item .env.example .env
@@ -22,23 +37,21 @@ docker compose up -d
 npm ci
 ```
 
-4. Khởi động Backend lần đầu để TypeORM tự tạo bảng và seed tài khoản `admin`:
+4. Nạp schema chính thức vào database **trống**, rồi khởi động Backend để tạo tài khoản `admin`:
 ```bash
+docker compose cp backend/src/database/smart_cmms_db.sql postgres:/tmp/schema.sql
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db -f /tmp/schema.sql
 npm run dev:backend
 ```
 Kiểm tra log xuất hiện `Swagger API Documentation is available at: http://localhost:3000/api/docs`.
 
-5. Seed dữ liệu 300 thiết bị, 60 phụ tùng và 1.000 Work Orders:
+> Không để TypeORM tự tạo bảng (`DB_SYNCHRONIZE=true`): sẽ thiếu bảng `notifications` và tài khoản hệ thống PM, lịch bảo dưỡng không tự sinh Work Order.
+
+5. Seed dữ liệu 300 thiết bị, 60 phụ tùng và 1.000 Work Orders (chạy được trên mọi hệ điều hành):
 ```bash
-cd backend && npm run seed:zentech && cd ..
-```
-- Linux/macOS/Git Bash:
-```bash
-docker exec -i smart_cmms_postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db < devops/seed/seed_1000_work_orders.sql
-```
-- Windows PowerShell:
-```powershell
-Get-Content devops\seed\seed_1000_work_orders.sql | docker exec -i smart_cmms_postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db
+npm run seed:zentech --workspace=backend
+docker compose cp devops/seed/seed_1000_work_orders.sql postgres:/tmp/seed.sql
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db -f /tmp/seed.sql
 ```
 
 6. Khởi động Frontend Web:

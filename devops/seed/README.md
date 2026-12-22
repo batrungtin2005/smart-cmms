@@ -10,12 +10,13 @@ Sinh dữ liệu phục vụ nghiệm thu **TC-01 (300 thiết bị)**, **TC-02 
 
 ## Cách chạy
 
+Cách nhanh: `./devops/setup-demo.sh` (Windows: `devops\setup-demo.ps1`) dựng cả môi trường và chạy seed.
+
+Chỉ chạy lại seed 1.000 phiếu:
+
 ```bash
-docker compose up -d
-npm ci
-npm run dev:backend               # khởi động 1 lần để TypeORM tạo bảng và tài khoản admin, rồi có thể tắt
-cd backend && npm run seed:zentech && cd ..
-docker exec -i smart_cmms_postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db < devops/seed/seed_1000_work_orders.sql
+docker compose cp devops/seed/seed_1000_work_orders.sql postgres:/tmp/seed.sql
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d smart_cmms_db -f /tmp/seed.sql
 ```
 
 Chạy xong trong khoảng 0,3 giây. Script **chạy lại được**: mỗi lần chạy xóa các phiếu `WO-SEED-*` cũ rồi sinh lại, và dùng `setseed()` nên lần nào cũng ra cùng một bộ dữ liệu.
