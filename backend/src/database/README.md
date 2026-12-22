@@ -91,7 +91,7 @@ Thư mục `seeds/` chứa các script sinh dữ liệu lớn phục vụ kiểm
 
 ### Enum và quan hệ
 
-- Entity đang có enum đều khai báo `enumName` khớp tên PostgreSQL; bổ sung `schedule_type_enum` cho entity lịch. Enum notification/sync vẫn ở SQL vì chưa triển khai entity/module tương ứng.
+- Entity đang có enum đều khai báo `enumName` khớp tên PostgreSQL, trừ `assets.status` và `assets.criticality` dùng tên mặc định của TypeORM; bổ sung `schedule_type_enum` cho entity lịch. Enum notification/sync vẫn ở SQL vì chưa triển khai entity/module tương ứng.
 - `AssetHistory.partsReplaced` ánh xạ `parts_replaced`.
 - PartTransaction có quan hệ tới WorkOrder, `ON DELETE SET NULL`, khớp SQL.
 
