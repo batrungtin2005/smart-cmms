@@ -1,5 +1,6 @@
 import { reliability } from '../reports/reliability';
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
   ConflictException,
@@ -19,6 +20,9 @@ import {
   UpdateAssetStatusDto,
 } from './dto/create-asset.dto';
 import { QrCodeUtil, QrLabelPayload } from '../../common/utils/qr-code.util';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class AssetsService {
@@ -335,24 +339,100 @@ export class AssetsService {
     return result;
   }
 
+  private parseQrIdentifier(rawIdentifier: string): {
+    assetId?: string;
+    assetCode?: string;
+    rawTrimmed: string;
+  } {
+    const trimmed =
+      typeof rawIdentifier === 'string' ? rawIdentifier.trim() : '';
+    if (!trimmed) {
+      throw new BadRequestException(
+        'Vui lòng cung cấp mã QR, mã tài sản hoặc UUID hợp lệ',
+      );
+    }
+
+    // 1. Trường hợp chuỗi QR JSON do QrCodeUtil.formatAssetQrPayload sinh ra
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const parsedId =
+            typeof parsed.assetId === 'string' ? parsed.assetId.trim() : '';
+          const parsedCode =
+            typeof parsed.assetCode === 'string'
+              ? parsed.assetCode.trim()
+              : '';
+          const validId = UUID_PATTERN.test(parsedId) ? parsedId : undefined;
+          const validCode = parsedCode ? parsedCode.toUpperCase() : undefined;
+          if (validId || validCode) {
+            return {
+              assetId: validId,
+              assetCode: validCode,
+              rawTrimmed: trimmed,
+            };
+          }
+        }
+      } catch {
+        // Không phải JSON hợp lệ -> tiếp tục tra cứu như chuỗi mã thông thường
+      }
+    }
+
+    // 2. Trường hợp chuỗi QR là URL (VD: https://cmms.local/qr/AST-001 hoặc https://cmms.local/assets/code/AST-001)
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const url = new URL(trimmed);
+        const segments = url.pathname.split('/').filter(Boolean);
+        const lastSegment = segments[segments.length - 1];
+        if (lastSegment) {
+          let decoded = lastSegment;
+          try {
+            decoded = decodeURIComponent(lastSegment);
+          } catch {
+            decoded = lastSegment;
+          }
+          const candidate = decoded.trim();
+          if (UUID_PATTERN.test(candidate)) {
+            return { assetId: candidate, rawTrimmed: trimmed };
+          }
+          if (candidate) {
+            return {
+              assetCode: candidate.toUpperCase(),
+              rawTrimmed: trimmed,
+            };
+          }
+        }
+      } catch {
+        // Không phải URL hợp lệ -> tiếp tục tra cứu như mã thông thường
+      }
+    }
+
+    // 3. Trường hợp UUID (hỗ trợ cả UUID v1-5 và UUID seed Zentech dạng a0000000-...)
+    if (UUID_PATTERN.test(trimmed)) {
+      return { assetId: trimmed, rawTrimmed: trimmed };
+    }
+
+    // 4. Trường hợp mã tài sản trực tiếp (VD: AST-001)
+    return { assetCode: trimmed.toUpperCase(), rawTrimmed: trimmed };
+  }
+
   // 9. QUÉT MÃ QR TRA CỨU CHI TIẾT & ĐÁNH GIÁ ĐỊNH MỨC PHỤ TÙNG BOM
   async scanQrAndGetInspectionDetails(identifier: string) {
+    const target = this.parseQrIdentifier(identifier);
     let asset: Asset | null = null;
-    const cleanInput = identifier.trim();
 
-    // Thử tìm theo ID (nếu là UUID)
-    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanInput);
-    if (isUUID) {
+    // Thử tìm theo ID (nếu là UUID hoặc JSON QR chứa assetId)
+    if (target.assetId) {
       asset = await this.assetRepo.findOne({
-        where: { id: cleanInput, isActive: true },
+        where: { id: target.assetId, isActive: true },
         relations: ['location', 'location.parent', 'bomParts', 'bomParts.part'],
       });
     }
 
-    // Nếu chưa thấy, tìm theo Asset Code
-    if (!asset) {
+    // Nếu chưa thấy và có Asset Code, tìm theo Asset Code
+    if (!asset && target.assetCode) {
       asset = await this.assetRepo.findOne({
-        where: { assetCode: cleanInput.toUpperCase(), isActive: true },
+        where: { assetCode: target.assetCode, isActive: true },
         relations: ['location', 'location.parent', 'bomParts', 'bomParts.part'],
       });
     }
@@ -369,76 +449,80 @@ export class AssetsService {
 
     const currentOperatingHours = Number(asset.operatingHours || 0);
 
-    const periodicReplacementParts = (asset.bomParts || []).map((bom) => {
-      const part = bom.part;
-      const intervalHours = bom.replacementIntervalHours ? Number(bom.replacementIntervalHours) : null;
-      const intervalDays = bom.replacementIntervalDays ? Number(bom.replacementIntervalDays) : null;
+    const periodicReplacementParts = (asset.bomParts || [])
+      .filter((bom) => Boolean(bom?.part))
+      .map((bom) => {
+        const part = bom.part;
+        const intervalHours = bom.replacementIntervalHours ? Number(bom.replacementIntervalHours) : null;
+        const intervalDays = bom.replacementIntervalDays ? Number(bom.replacementIntervalDays) : null;
 
-      let lastReplacedOperatingHours = 0;
-      let lastReplacedDate: Date | null = null;
+        let lastReplacedOperatingHours = 0;
+        let lastReplacedDate: Date | null = null;
 
-      for (const log of history) {
-        if (log.partsReplaced && Array.isArray(log.partsReplaced)) {
-          const foundPart = log.partsReplaced.find(
-            (p: any) => p.partId === bom.partId || p.partCode === part.partCode,
-          );
-          if (foundPart) {
-            lastReplacedOperatingHours = Number(log.operatingHoursAtFailure || 0);
-            lastReplacedDate = log.repairEndTime || log.createdAt;
-            break;
+        for (const log of history) {
+          if (log.partsReplaced && Array.isArray(log.partsReplaced)) {
+            const foundPart = log.partsReplaced.find(
+              (p: any) =>
+                Boolean(p) &&
+                (p.partId === bom.partId || p.partCode === part.partCode),
+            );
+            if (foundPart) {
+              lastReplacedOperatingHours = Number(log.operatingHoursAtFailure || 0);
+              lastReplacedDate = log.repairEndTime || log.createdAt;
+              break;
+            }
           }
         }
-      }
 
-      let hoursSinceLastReplacement = currentOperatingHours - lastReplacedOperatingHours;
-      if (hoursSinceLastReplacement < 0) hoursSinceLastReplacement = 0;
+        let hoursSinceLastReplacement = currentOperatingHours - lastReplacedOperatingHours;
+        if (hoursSinceLastReplacement < 0) hoursSinceLastReplacement = 0;
 
-      let remainingHours: number | null = null;
-      let maintenanceStatus: 'OVERDUE' | 'DUE_SOON' | 'GOOD' | 'NO_INTERVAL' = 'NO_INTERVAL';
+        let remainingHours: number | null = null;
+        let maintenanceStatus: 'OVERDUE' | 'DUE_SOON' | 'GOOD' | 'NO_INTERVAL' = 'NO_INTERVAL';
 
-      if (intervalHours && intervalHours > 0) {
-        remainingHours = Number((intervalHours - hoursSinceLastReplacement).toFixed(2));
-        if (remainingHours <= 0) {
-          maintenanceStatus = 'OVERDUE';
-        } else if (remainingHours <= 50) {
-          maintenanceStatus = 'DUE_SOON';
-        } else {
-          maintenanceStatus = 'GOOD';
+        if (intervalHours && intervalHours > 0) {
+          remainingHours = Number((intervalHours - hoursSinceLastReplacement).toFixed(2));
+          if (remainingHours <= 0) {
+            maintenanceStatus = 'OVERDUE';
+          } else if (remainingHours <= 50) {
+            maintenanceStatus = 'DUE_SOON';
+          } else {
+            maintenanceStatus = 'GOOD';
+          }
         }
-      }
 
-      const inStock = Number(part.currentStock || 0);
-      const standardQty = Number(bom.standardQuantity || 1);
-      let stockStatus: 'AVAILABLE' | 'LOW_STOCK' | 'OUT_OF_STOCK' = 'AVAILABLE';
+        const inStock = Number(part.currentStock || 0);
+        const standardQty = Number(bom.standardQuantity || 1);
+        let stockStatus: 'AVAILABLE' | 'LOW_STOCK' | 'OUT_OF_STOCK' = 'AVAILABLE';
 
-      if (inStock === 0) {
-        stockStatus = 'OUT_OF_STOCK';
-      } else if (inStock < standardQty) {
-        stockStatus = 'LOW_STOCK';
-      }
+        if (inStock === 0) {
+          stockStatus = 'OUT_OF_STOCK';
+        } else if (inStock < standardQty) {
+          stockStatus = 'LOW_STOCK';
+        }
 
-      return {
-        partId: part.id,
-        partCode: part.partCode,
-        partName: part.name,
-        category: part.category,
-        unit: part.unit,
-        unitPrice: Number(part.unitPrice),
-        standardQuantity: standardQty,
-        installationPosition: bom.installationPosition || 'Trục truyền động',
-        isCritical: bom.isCritical,
-        replacementIntervalHours: intervalHours,
-        replacementIntervalDays: intervalDays,
-        lastReplacedDate,
-        lastReplacedOperatingHours,
-        hoursSinceLastReplacement: Number(hoursSinceLastReplacement.toFixed(2)),
-        remainingHoursUntilReplacement: remainingHours,
-        maintenanceStatus,
-        currentStock: inStock,
-        shelfLocation: part.shelfLocation || 'Chưa xếp kệ',
-        stockStatus,
-      };
-    });
+        return {
+          partId: part.id,
+          partCode: part.partCode,
+          partName: part.name,
+          category: part.category,
+          unit: part.unit,
+          unitPrice: Number(part.unitPrice),
+          standardQuantity: standardQty,
+          installationPosition: bom.installationPosition || 'Trục truyền động',
+          isCritical: bom.isCritical,
+          replacementIntervalHours: intervalHours,
+          replacementIntervalDays: intervalDays,
+          lastReplacedDate,
+          lastReplacedOperatingHours,
+          hoursSinceLastReplacement: Number(hoursSinceLastReplacement.toFixed(2)),
+          remainingHoursUntilReplacement: remainingHours,
+          maintenanceStatus,
+          currentStock: inStock,
+          shelfLocation: part.shelfLocation || 'Chưa xếp kệ',
+          stockStatus,
+        };
+      });
 
     const failureLogs = history.filter((h) => h.isFailureCounted);
     const totalRepairHours = failureLogs.reduce(
@@ -496,17 +580,24 @@ export class AssetsService {
    * 10. SINH VÀ LẤY DỮ LIỆU MÃ QR KÈM TEM NHÃN IN ẤN
    */
   async getQrCodeData(idOrCode: string) {
-    let asset: Asset | null = null;
-    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idOrCode);
-
-    if (isUUID) {
-      asset = await this.findOne(idOrCode);
-    } else {
-      asset = await this.findByCode(idOrCode);
+    const cleanInput = typeof idOrCode === 'string' ? idOrCode.trim() : '';
+    if (!cleanInput) {
+      throw new BadRequestException(
+        'Vui lòng cung cấp mã tài sản hoặc UUID hợp lệ',
+      );
     }
+
+    const asset = UUID_PATTERN.test(cleanInput)
+      ? await this.findOne(cleanInput)
+      : await this.findByCode(cleanInput);
 
     const qrPayload = QrCodeUtil.formatAssetQrPayload(asset);
     const qrDataUrl = await QrCodeUtil.toDataURL(qrPayload);
+    const formattedInstallDate = asset.installDate
+      ? asset.installDate instanceof Date
+        ? asset.installDate.toISOString().slice(0, 10)
+        : String(asset.installDate)
+      : 'N/A';
 
     return {
       success: true,
@@ -527,7 +618,7 @@ export class AssetsService {
         model: asset.model || 'N/A',
         serialNumber: asset.serialNumber || 'N/A',
         location: asset.location ? asset.location.name : 'Chưa phân bổ',
-        installDate: asset.installDate ? asset.installDate.toString() : 'N/A',
+        installDate: formattedInstallDate,
         operatingHours: `${Number(asset.operatingHours || 0).toLocaleString()} h`,
         status: asset.status,
       },
@@ -538,14 +629,16 @@ export class AssetsService {
    * 11. SINH BUFFER ẢNH PNG PHỤC VỤ STREAM TẢI FILE TRỰC TIẾP
    */
   async getQrBuffer(idOrCode: string): Promise<{ buffer: Buffer; assetCode: string }> {
-    let asset: Asset | null = null;
-    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idOrCode);
-
-    if (isUUID) {
-      asset = await this.findOne(idOrCode);
-    } else {
-      asset = await this.findByCode(idOrCode);
+    const cleanInput = typeof idOrCode === 'string' ? idOrCode.trim() : '';
+    if (!cleanInput) {
+      throw new BadRequestException(
+        'Vui lòng cung cấp mã tài sản hoặc UUID hợp lệ',
+      );
     }
+
+    const asset = UUID_PATTERN.test(cleanInput)
+      ? await this.findOne(cleanInput)
+      : await this.findByCode(cleanInput);
 
     const qrPayload = QrCodeUtil.formatAssetQrPayload(asset);
     const buffer = await QrCodeUtil.toBuffer(qrPayload);
