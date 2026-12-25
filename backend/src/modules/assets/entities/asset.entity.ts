@@ -48,7 +48,6 @@ export class Asset extends AppBaseEntity {
   @Column({
     type: 'enum',
     enum: AssetStatus,
-    enumName: 'assets_status_enum',
     default: AssetStatus.OPERATIONAL,
   })
   status: AssetStatus;
@@ -56,7 +55,6 @@ export class Asset extends AppBaseEntity {
   @Column({
     type: 'enum',
     enum: AssetCriticality,
-    enumName: 'assets_criticality_enum',
     default: AssetCriticality.MEDIUM,
   })
   criticality: AssetCriticality;
