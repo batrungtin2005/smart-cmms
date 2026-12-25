@@ -4,7 +4,7 @@ Bộ kiểm thử API của Smart CMMS, chạy được bằng Postman (giao di�
 
 | File | Nội dung |
 |---|---|
-| `smart-cmms.postman_collection.json` | 82 request, 289 kiểm tra, chia theo module |
+| `smart-cmms.postman_collection.json` | 178 request, 624 kiểm tra, chia theo module |
 | `local.postman_environment.json` | Biến môi trường local: `baseUrl`, tài khoản test |
 | `seed-test-users.sql` | Tạo 4 vai trò + 5 tài khoản test (`qa_admin`, `qa_manager`, `qa_tech`, `qa_tech2`, thủ kho `qa_kho`; mật khẩu `Test@123`) |
 
@@ -13,12 +13,11 @@ Danh sách test case và kết quả: [`../test-plans/02_api_test_cases.md`](../
 ## Chuẩn bị (1 lần)
 
 ```bash
-cp .env.example .env              # máy đã có Redis ở 6379 thì đặt REDIS_PORT=6380
-docker compose up -d
-npm ci
+./devops/setup-demo.sh --test-users    # Windows: devops\setup-demo.ps1 -TestUsers
 npm run dev:backend
-docker exec -i smart_cmms_postgres psql -U postgres -d smart_cmms_db < devops/postman/seed-test-users.sql
 ```
+
+Máy đã có Redis ở cổng 6379 thì đặt `REDIS_PORT=6380` trong `.env` trước. Database phải dùng schema chính thức `smart_cmms_db.sql` (script đã làm); nếu để TypeORM tự tạo bảng, các test lịch bảo dưỡng và thông báo sẽ trượt.
 
 `seed-test-users.sql` chạy lại nhiều lần không bị trùng. Các dữ liệu khác (vị trí, thiết bị, phụ tùng…) do collection tự tạo với mã riêng cho mỗi lần chạy và tự dọn ở folder `99. Cleanup`.
 
@@ -49,7 +48,7 @@ Chỉ chạy một module: thêm `--folder "03. Parts & Inventory (SV02)"` (bắ
 | `03. Parts & Inventory (SV02)` | Phụ tùng, cảnh báo tồn kho, nhập/xuất, **chặn tồn kho âm**, BOM |
 | `04. History & KPI MTTR/MTBF (SV02)` | Ghi sự cố, tính MTTR/MTBF |
 | `05. Security` | Gọi API nghiệp vụ không token, mong đợi 401 |
-| `06. Work Orders… (SV03)` | Chờ API của SV03 |
+| `06. Work Orders… (SV03)` | 06.1 vòng đời phiếu · 06.2 vật tư · 06.3 nghiệm thu · 06.4 đồng bộ offline · 06.5 ba kiểu lịch bảo dưỡng (TC-03) · 06.6 Excel, báo cáo, thông báo · 06.7 bảo mật. Các thư mục con chạy theo thứ tự |
 | `99. Cleanup` | Xóa mềm dữ liệu vừa tạo |
 
 ## Thêm test cho API mới
