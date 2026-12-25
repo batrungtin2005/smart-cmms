@@ -92,31 +92,32 @@ describe("Bộ lọc trang Assets & WorkOrders", () => {
 
   it("WorkOrders: gọi API /work-orders kèm tham số search, status và priority khi lọc", async () => {
     localStorage.setItem(
-      "user",
+      "user_info",
       JSON.stringify({ id: "u1", username: "admin", role: { name: "ADMIN" } }),
     );
 
     vi.mocked(apiClient.get).mockImplementation((url: string) => {
       if (url === "/work-orders") {
         return Promise.resolve({
-          data: {
-            items: [
-              {
-                id: "wo-1",
-                workOrderCode: "WO-2026-001",
-                title: "Sửa động cơ băng tải",
-                type: "CORRECTIVE",
-                priority: "HIGH",
-                status: "OPEN",
-                assetId: "ast-1",
-                createdAt: "2026-12-10T08:00:00.000Z",
-              },
-            ],
-            meta: { total: 1, totalPages: 1 },
-          },
+          items: [
+            {
+              id: "wo-1",
+              workOrderCode: "WO-2026-001",
+              title: "Sửa động cơ băng tải",
+              type: "CORRECTIVE",
+              priority: "HIGH",
+              status: "OPEN",
+              assetId: "ast-1",
+              createdAt: "2026-12-10T08:00:00.000Z",
+            },
+          ],
+          meta: { total: 1, totalPages: 1 },
         }) as any;
       }
-      return Promise.resolve({ data: { items: [] } }) as any;
+      if (url === "/assets" || url === "/parts") {
+        return Promise.resolve({ data: [], meta: { total: 0 } }) as any;
+      }
+      return Promise.resolve({ items: [] }) as any;
     });
 
     render(<WorkOrders />);

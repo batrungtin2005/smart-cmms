@@ -151,7 +151,8 @@ interface PartOption {
 
 function getCurrentUserRole(): string {
   try {
-    const rawUser = localStorage.getItem("user");
+    const rawUser =
+      localStorage.getItem("user_info") || localStorage.getItem("user");
     if (rawUser) {
       const parsed = JSON.parse(rawUser);
       const roleName =
@@ -159,8 +160,8 @@ function getCurrentUserRole(): string {
       if (roleName) return String(roleName).toUpperCase();
     }
     const token =
-      localStorage.getItem("accessToken") ||
       localStorage.getItem("access_token") ||
+      localStorage.getItem("accessToken") ||
       localStorage.getItem("token");
     if (token && token.split(".").length === 3) {
       const payload = JSON.parse(atob(token.split(".")[1]));
@@ -283,8 +284,8 @@ export default function WorkOrders() {
         params.assignedTechnicianId = techFilter;
       }
 
-      const res = await apiClient.get(endpoint, { params });
-      const payload = res.data?.data ?? res.data;
+      const res: any = await apiClient.get(endpoint, { params });
+      const payload = res?.items ? res : (res?.data ?? res);
       setOrders(payload?.items ?? []);
       setTotalOrders(payload?.meta?.total ?? 0);
       setTotalPages(payload?.meta?.totalPages ?? 1);
@@ -313,10 +314,11 @@ export default function WorkOrders() {
       ]);
 
       if (assetsRes.status === "fulfilled") {
+        const val = assetsRes.value as any;
         const list =
-          assetsRes.value.data?.data?.items ??
-          assetsRes.value.data?.items ??
-          [];
+          val?.data?.items ??
+          val?.items ??
+          (Array.isArray(val?.data) ? val.data : Array.isArray(val) ? val : []);
         setAssetsList(list);
         if (list.length > 0 && !newAssetId) {
           setNewAssetId(list[0].id);
@@ -324,20 +326,26 @@ export default function WorkOrders() {
       }
 
       if (partsRes.status === "fulfilled") {
+        const val = partsRes.value as any;
         const list =
-          partsRes.value.data?.data?.items ?? partsRes.value.data?.items ?? [];
+          val?.data?.items ??
+          val?.items ??
+          (Array.isArray(val?.data) ? val.data : Array.isArray(val) ? val : []);
         setPartsList(list);
       }
 
       if (isManager) {
-        const usersRes = await apiClient.get("/users", {
+        const usersRes: any = await apiClient.get("/auth/users", {
           params: { page: 1, limit: 100 },
         });
         const usersData =
-          usersRes.data?.data?.items ??
-          usersRes.data?.items ??
-          usersRes.data?.data ??
-          [];
+          usersRes?.items ??
+          usersRes?.data?.items ??
+          (Array.isArray(usersRes)
+            ? usersRes
+            : Array.isArray(usersRes?.data)
+              ? usersRes.data
+              : []);
         const techs = Array.isArray(usersData)
           ? usersData.filter(
               (u: {
@@ -365,8 +373,8 @@ export default function WorkOrders() {
         limit: 15,
       };
       if (matStatusFilter !== "ALL") params.status = matStatusFilter;
-      const res = await apiClient.get("/material-requests", { params });
-      const payload = res.data?.data ?? res.data;
+      const res: any = await apiClient.get("/material-requests", { params });
+      const payload = res?.items ? res : (res?.data ?? res);
       setMatRequests(payload?.items ?? []);
       setMatTotal(payload?.meta?.total ?? 0);
       setMatTotalPages(payload?.meta?.totalPages ?? 1);
@@ -398,8 +406,8 @@ export default function WorkOrders() {
     setCompletionNotes("");
     setVerifyNotes("");
     try {
-      const res = await apiClient.get(`/work-orders/${id}`);
-      const wo: WorkOrderItem = res.data?.data ?? res.data;
+      const res: any = await apiClient.get(`/work-orders/${id}`);
+      const wo: WorkOrderItem = res?.id ? res : (res?.data ?? res);
       setSelectedWO(wo);
       setAssignTechId(wo.assignedTechnicianId ?? technicians[0]?.id ?? "");
     } catch (err) {
@@ -451,11 +459,11 @@ export default function WorkOrders() {
     if (!selectedWO || !assignTechId) return;
     setActionLoading(true);
     try {
-      const res = await apiClient.patch(
+      const res: any = await apiClient.patch(
         `/work-orders/${selectedWO.id}/assign`,
         { assignedTechnicianId: assignTechId },
       );
-      setSelectedWO(res.data?.data ?? res.data);
+      setSelectedWO(res?.id ? res : (res?.data ?? res));
       notifySuccess("Đã phân công kỹ thuật viên.");
       fetchOrders();
     } catch (err) {
@@ -480,11 +488,11 @@ export default function WorkOrders() {
     try {
       const body: Record<string, string> = { status: targetStatus };
       if (statusReason.trim()) body.reason = statusReason.trim();
-      const res = await apiClient.patch(
+      const res: any = await apiClient.patch(
         `/work-orders/${selectedWO.id}/status`,
         body,
       );
-      setSelectedWO(res.data?.data ?? res.data);
+      setSelectedWO(res?.id ? res : (res?.data ?? res));
       setStatusReason("");
       notifySuccess(`Đã chuyển trạng thái phiếu sang ${targetStatus}.`);
       fetchOrders();
@@ -500,7 +508,7 @@ export default function WorkOrders() {
     if (!selectedWO) return;
     setActionLoading(true);
     try {
-      const res = await apiClient.patch(
+      const res: any = await apiClient.patch(
         `/work-orders/${selectedWO.id}/complete`,
         {
           rootCause: rootCause.trim(),
@@ -508,7 +516,7 @@ export default function WorkOrders() {
           completionNotes: completionNotes.trim() || undefined,
         },
       );
-      setSelectedWO(res.data?.data ?? res.data);
+      setSelectedWO(res?.id ? res : (res?.data ?? res));
       notifySuccess("Đã hoàn thành phiếu, chờ quản lý nghiệm thu.");
       fetchOrders();
     } catch (err) {
@@ -523,14 +531,14 @@ export default function WorkOrders() {
     if (!selectedWO) return;
     setActionLoading(true);
     try {
-      const res = await apiClient.patch(
+      const res: any = await apiClient.patch(
         `/work-orders/${selectedWO.id}/verify`,
         {
           decision: verifyDecision,
           verificationNotes: verifyNotes.trim(),
         },
       );
-      setSelectedWO(res.data?.data ?? res.data);
+      setSelectedWO(res?.id ? res : (res?.data ?? res));
       notifySuccess(
         verifyDecision === "ACCEPT"
           ? "Đã nghiệm thu đạt và đóng phiếu."
@@ -572,8 +580,8 @@ export default function WorkOrders() {
   const openMaterialRequestDetail = async (id: string) => {
     setMatActionReason("");
     try {
-      const res = await apiClient.get(`/material-requests/${id}`);
-      setSelectedMatReq(res.data?.data ?? res.data);
+      const res: any = await apiClient.get(`/material-requests/${id}`);
+      setSelectedMatReq(res?.id ? res : (res?.data ?? res));
     } catch (err) {
       setErrorMsg(getApiErrorMessage(err));
     }
@@ -590,11 +598,11 @@ export default function WorkOrders() {
     setActionLoading(true);
     try {
       const url = `/material-requests/${selectedMatReq.id}/${action}`;
-      const res =
+      const res: any =
         action === "approve"
           ? await apiClient.patch(url)
           : await apiClient.patch(url, { reason: matActionReason.trim() });
-      setSelectedMatReq(res.data?.data ?? res.data);
+      setSelectedMatReq(res?.id ? res : (res?.data ?? res));
       notifySuccess(
         action === "approve"
           ? "Đã duyệt và xuất kho vật tư thành công."

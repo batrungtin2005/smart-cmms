@@ -80,6 +80,86 @@
     {
       "key": "importTxId",
       "value": ""
+    },
+    {
+      "key": "breakdownTime",
+      "value": ""
+    },
+    {
+      "key": "keeperId",
+      "value": ""
+    },
+    {
+      "key": "keeperToken",
+      "value": ""
+    },
+    {
+      "key": "managerId",
+      "value": ""
+    },
+    {
+      "key": "managerToken",
+      "value": ""
+    },
+    {
+      "key": "measuredAt",
+      "value": ""
+    },
+    {
+      "key": "mrId",
+      "value": ""
+    },
+    {
+      "key": "occurredAt",
+      "value": ""
+    },
+    {
+      "key": "opUuid",
+      "value": ""
+    },
+    {
+      "key": "pmTempId",
+      "value": ""
+    },
+    {
+      "key": "pmTimeId",
+      "value": ""
+    },
+    {
+      "key": "pmUsageId",
+      "value": ""
+    },
+    {
+      "key": "syncSequence",
+      "value": ""
+    },
+    {
+      "key": "syncWoId",
+      "value": ""
+    },
+    {
+      "key": "tech2Id",
+      "value": ""
+    },
+    {
+      "key": "tech2Token",
+      "value": ""
+    },
+    {
+      "key": "today",
+      "value": ""
+    },
+    {
+      "key": "woAssetId",
+      "value": ""
+    },
+    {
+      "key": "woId",
+      "value": ""
+    },
+    {
+      "key": "woPartId",
+      "value": ""
     }
   ],
   "item": [
@@ -2065,9 +2145,3388 @@
       ]
     },
     {
-      "name": "06. Work Orders, Schedules, Sync (SV03) - CHỜ API",
-      "description": "SV03 chưa có controller Work Order / Maintenance Schedule / Report / Sync trên develop (09/11/2026).\nBổ sung request khi API được merge.",
-      "item": []
+      "name": "06. Work Orders, Material Requests, Sync, Schedules (SV03)",
+      "description": "Chạy theo thứ tự: các thư mục con dùng chung phiếu, thiết bị và phụ tùng tạo ở 06.1.",
+      "item": [
+        {
+          "name": "06.1 Work Orders - tạo, giao, chuyển trạng thái",
+          "description": "Vòng đời phiếu và phân quyền theo vai trò.",
+          "item": [
+            {
+              "name": "Đăng nhập qa_manager (MAINTENANCE_MANAGER)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/auth/login",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"username\": \"qa_manager\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Đúng vai trò MAINTENANCE_MANAGER', () => pm.expect(d.user.role.name).to.eql('MAINTENANCE_MANAGER'));",
+                      "pm.collectionVariables.set('managerToken', d.accessToken);",
+                      "pm.collectionVariables.set('managerId', d.user.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Đăng nhập qa_tech2 (TECHNICIAN)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/auth/login",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"username\": \"qa_tech2\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Đúng vai trò TECHNICIAN', () => pm.expect(d.user.role.name).to.eql('TECHNICIAN'));",
+                      "pm.collectionVariables.set('tech2Token', d.accessToken);",
+                      "pm.collectionVariables.set('tech2Id', d.user.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Đăng nhập qa_kho (WAREHOUSE_KEEPER)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/auth/login",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"username\": \"qa_kho\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Đúng vai trò WAREHOUSE_KEEPER', () => pm.expect(d.user.role.name).to.eql('WAREHOUSE_KEEPER'));",
+                      "pm.collectionVariables.set('keeperToken', d.accessToken);",
+                      "pm.collectionVariables.set('keeperId', d.user.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Chuẩn bị: tạo thiết bị cho phiếu",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/assets",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetCode\": \"AST-WO-{{runId}}\",\n  \"name\": \"Bơm ly tâm QA {{runId}}\",\n  \"category\": \"Bơm\",\n  \"criticality\": \"HIGH\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('woAssetId', d.id);",
+                      "pm.collectionVariables.set('breakdownTime', new Date(Date.now() - 60000).toISOString());"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Chuẩn bị: tạo phụ tùng tồn 5",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/parts",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"partCode\": \"PRT-WO-{{runId}}\",\n  \"name\": \"Phớt cơ khí QA\",\n  \"category\": \"Phớt\",\n  \"unit\": \"Cái\",\n  \"unitPrice\": 250000,\n  \"currentStock\": 5,\n  \"minimumStock\": 1\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('woPartId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tạo phiếu sửa chữa → OPEN",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Rò rỉ phớt bơm {{runId}}\",\n  \"type\": \"CORRECTIVE\",\n  \"priority\": \"HIGH\",\n  \"breakdownTime\": \"{{breakdownTime}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái OPEN', () => pm.expect(d.status).to.eql('OPEN'));",
+                      "pm.test('Có mã phiếu tự sinh', () => pm.expect(/^WO-/.test(d.workOrderCode)).to.be.true);",
+                      "pm.collectionVariables.set('woId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Phiếu sửa chữa thiếu breakdownTime → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Thiếu giờ hỏng\",\n  \"type\": \"CORRECTIVE\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được tạo phiếu → 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"KTV tạo {{runId}}\",\n  \"type\": \"CORRECTIVE\",\n  \"priority\": \"HIGH\",\n  \"breakdownTime\": \"{{breakdownTime}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tạo phiếu cho thiết bị không tồn tại → 404",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"00000000-0000-4000-8000-000000000000\",\n  \"title\": \"Sai thiết bị {{runId}}\",\n  \"type\": \"CORRECTIVE\",\n  \"priority\": \"HIGH\",\n  \"breakdownTime\": \"{{breakdownTime}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lọc danh sách theo thiết bị và trạng thái",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders?assetId={{woAssetId}}&status=OPEN&limit=10",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có đúng 1 phiếu', () => pm.expect(d.meta.total).to.eql(1));",
+                      "pm.test('Đúng trạng thái lọc', () => pm.expect(d.items.every(i => i.status === 'OPEN')).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lọc với trạng thái sai → 400",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders?status=BROKEN",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV chưa được giao không xem được phiếu → 404",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/{{woId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Giao phiếu cho KTV → ASSIGNED",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/assign",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assignedTechnicianId\": \"{{tech2Id}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái ASSIGNED', () => pm.expect(d.status).to.eql('ASSIGNED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Giao phiếu cho người không phải KTV → 400",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/assign",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assignedTechnicianId\": \"{{keeperId}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV thấy phiếu trong my-tasks",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/my-tasks?limit=100",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có phiếu vừa giao', () => pm.expect(d.items.some(i => i.id === pm.collectionVariables.get('woId'))).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV khác không xem được phiếu → 404",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/{{woId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{techToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV bắt đầu → IN_PROGRESS",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/status",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái IN_PROGRESS', () => pm.expect(d.status).to.eql('IN_PROGRESS'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Thiết bị chuyển sang MAINTENANCE",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/assets/{{woAssetId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái thiết bị', () => pm.expect(d.status).to.eql('MAINTENANCE'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tạm dừng không có lý do → 400",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/status",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"ON_HOLD\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tạm dừng có lý do → ON_HOLD",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/status",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"ON_HOLD\",\n  \"reason\": \"Chờ vật tư\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái ON_HOLD', () => pm.expect(d.status).to.eql('ON_HOLD'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tiếp tục → IN_PROGRESS",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/status",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái IN_PROGRESS', () => pm.expect(d.status).to.eql('IN_PROGRESS'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.2 Material Requests - yêu cầu và duyệt vật tư",
+          "description": "KTV gửi yêu cầu, thủ kho duyệt và xuất kho trong cùng transaction.",
+          "item": [
+            {
+              "name": "KTV gửi yêu cầu 2 phớt → PENDING",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/material-requests",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"partId\": \"{{woPartId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"notes\": \"Thay phớt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái PENDING', () => pm.expect(d.status).to.eql('PENDING'));",
+                      "pm.collectionVariables.set('mrId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tồn kho phụ tùng = 5",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/parts/{{woPartId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Tồn = 5', () => pm.expect(Number(d.currentStock)).to.eql(5));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Yêu cầu số lượng 0 → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/material-requests",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"partId\": \"{{woPartId}}\",\n      \"quantity\": 0\n    }\n  ],\n  \"notes\": \"Thay phớt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Yêu cầu không có vật tư → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/material-requests",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": []\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Hoàn thành phiếu khi còn yêu cầu PENDING → 409",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/complete",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"rootCause\": \"Phớt mòn\",\n  \"solution\": \"Thay phớt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Thủ kho thấy yêu cầu trong hàng chờ",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests?status=PENDING&workOrderId={{woId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{keeperToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có đúng 1 yêu cầu', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Quản lý bảo trì không được duyệt xuất kho → 403",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/approve",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được tự duyệt → 403",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/approve",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Thủ kho duyệt → APPROVED",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/approve",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{keeperToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái APPROVED', () => pm.expect(d.status).to.eql('APPROVED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tồn kho phụ tùng = 3",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/parts/{{woPartId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Tồn = 3', () => pm.expect(Number(d.currentStock)).to.eql(3));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Duyệt lần 2 → 409",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/approve",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{keeperToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV yêu cầu quá tồn kho (99) → vẫn nhận PENDING",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/material-requests",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"partId\": \"{{woPartId}}\",\n      \"quantity\": 99\n    }\n  ],\n  \"notes\": \"Thay phớt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('mrId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Duyệt khi thiếu tồn → 409",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/approve",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{keeperToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tồn kho phụ tùng = 3",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/parts/{{woPartId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Tồn = 3', () => pm.expect(Number(d.currentStock)).to.eql(3));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Từ chối không có lý do → 400",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/reject",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{keeperToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Từ chối có lý do → REJECTED",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/reject",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Không đủ hàng\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{keeperToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái REJECTED', () => pm.expect(d.status).to.eql('REJECTED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV gửi yêu cầu rồi hủy (1/2)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/material-requests",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"partId\": \"{{woPartId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"notes\": \"Thay phớt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('mrId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV khác không hủy được yêu cầu → 404",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/cancel",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Phá\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{techToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV gửi yêu cầu rồi hủy (2/2) → CANCELLED",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/material-requests/{{mrId}}/cancel",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Không cần nữa\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái CANCELLED', () => pm.expect(d.status).to.eql('CANCELLED'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.3 Hoàn thành và nghiệm thu",
+          "description": "COMPLETED → nghiệm thu không đạt → làm lại → CLOSED, ghi lịch sử MTTR.",
+          "item": [
+            {
+              "name": "Hoàn thành thiếu nguyên nhân → 400",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/complete",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"solution\": \"Thay phớt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV hoàn thành → COMPLETED",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/complete",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"rootCause\": \"Phớt mòn\",\n  \"solution\": \"Thay phớt và chạy thử\",\n  \"completionNotes\": \"Không còn rò rỉ\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái COMPLETED', () => pm.expect(d.status).to.eql('COMPLETED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được nghiệm thu → 403",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/verify",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"ACCEPT\",\n  \"verificationNotes\": \"Tự duyệt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nghiệm thu thiếu ghi chú → 400",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/verify",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"ACCEPT\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nghiệm thu không đạt → REWORK_REQUIRED",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/verify",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"REJECT\",\n  \"verificationNotes\": \"Vẫn còn rỉ nhẹ\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái REWORK_REQUIRED', () => pm.expect(d.status).to.eql('REWORK_REQUIRED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV làm lại → IN_PROGRESS",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/status",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV hoàn thành lại",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/complete",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"rootCause\": \"Phớt mòn\",\n  \"solution\": \"Thay phớt và chạy thử\",\n  \"completionNotes\": \"Không còn rò rỉ\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nghiệm thu đạt → CLOSED",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/verify",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"ACCEPT\",\n  \"verificationNotes\": \"Chạy thử đạt\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái CLOSED', () => pm.expect(d.status).to.eql('CLOSED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nghiệm thu lần 2 → 409",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{woId}}/verify",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"ACCEPT\",\n  \"verificationNotes\": \"Lặp\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Chi tiết phiếu: vật tư, chi phí, lịch sử trạng thái",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/{{woId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Đã dùng 2 phớt', () => pm.expect(d.parts.reduce((s, p) => s + Number(p.quantityUsed), 0)).to.eql(2));",
+                      "pm.test('Chi phí phụ tùng 2 x 250.000', () => pm.expect(Number(d.actualCostParts)).to.eql(500000));",
+                      "pm.test('Trạng thái cuối trong lịch sử', () => pm.expect(d.statusHistory[d.statusHistory.length - 1].toStatus).to.eql('CLOSED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Thiết bị trở lại OPERATIONAL, tính 1 lần hỏng",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/assets/{{woAssetId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trạng thái thiết bị', () => pm.expect(d.status).to.eql('OPERATIONAL'));",
+                      "pm.test('Số lần hỏng', () => pm.expect(Number(d.totalFailures)).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.4 Sync - đồng bộ offline",
+          "description": "Idempotency và xung đột của POST /sync/batch. Tình huống chạy đồng thời nằm ở devops/conflict-tests.",
+          "item": [
+            {
+              "name": "Tạo phiếu để đồng bộ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Đồng bộ offline {{runId}}\",\n  \"type\": \"CORRECTIVE\",\n  \"priority\": \"HIGH\",\n  \"breakdownTime\": \"{{breakdownTime}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('syncWoId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Giao phiếu cho KTV",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/work-orders/{{syncWoId}}/assign",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assignedTechnicianId\": \"{{tech2Id}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV tải phiếu trước khi mất mạng",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/{{syncWoId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có syncSequence', () => pm.expect(Number.isInteger(d.syncSequence)).to.be.true);",
+                      "pm.collectionVariables.set('syncSequence', d.syncSequence);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Đồng bộ thao tác bắt đầu → SYNCED",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kết quả SYNCED', () => pm.expect(d.results[0].status).to.eql('SYNCED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Gửi lại cùng UUID → trả kết quả cũ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Vẫn SYNCED', () => pm.expect(d.results[0].status).to.eql('SYNCED'));",
+                      "pm.test('Đánh dấu replayed', () => pm.expect(d.results[0].replayed).to.eql(true));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cùng UUID, nội dung khác → CONFLICT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"PAUSE_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {\n        \"reason\": \"Khác\"\n      }\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Mã IDEMPOTENCY_KEY_REUSED', () => pm.expect(d.results[0].code).to.eql('IDEMPOTENCY_KEY_REUSED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Sequence cũ → CONFLICT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"PAUSE_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {\n        \"reason\": \"Chờ vật tư\"\n      }\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kết quả CONFLICT', () => pm.expect(d.results[0].status).to.eql('CONFLICT'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được giao → CONFLICT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{techToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kết quả CONFLICT', () => pm.expect(d.results[0].status).to.eql('CONFLICT'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lô rỗng → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": []\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Quản lý không dùng API đồng bộ → 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": [\n    {\n      \"operationUuid\": \"{{opUuid}}\",\n      \"type\": \"START_WORK_ORDER\",\n      \"targetId\": \"{{syncWoId}}\",\n      \"occurredAt\": \"{{occurredAt}}\",\n      \"expectedSequence\": {{syncSequence}},\n      \"payload\": {}\n    }\n  ]\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const u = require('uuid');",
+                      "pm.collectionVariables.set('opUuid', u.v4());",
+                      "pm.collectionVariables.set('occurredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.5 Lịch bảo dưỡng và số đo (TC-03)",
+          "description": "3 kiểu lịch: theo ngày, theo giờ vận hành, theo ngưỡng nhiệt độ. Số đo vượt ngưỡng tự sinh phiếu.",
+          "item": [
+            {
+              "name": "Lịch theo ngày, đến hạn hôm nay",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Bảo dưỡng 30 ngày {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"TIME_BASED\",\n  \"intervalDays\": 30,\n  \"nextDueDate\": \"{{today}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Ngày theo giờ Việt Nam, khớp cách backend tính ngày đến hạn",
+                      "pm.collectionVariables.set('today', new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Kiểu lịch', () => pm.expect(d.scheduleType).to.eql('TIME_BASED'));",
+                      "pm.collectionVariables.set('pmTimeId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch theo ngày xuất hiện trong danh sách đến hạn",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/due?assetId={{woAssetId}}",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có lịch vừa tạo', () => pm.expect(d.items.some(i => i.id === pm.collectionVariables.get('pmTimeId'))).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tắt lịch theo ngày",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules/{{pmTimeId}}/activation",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isActive\": false,\n  \"expectedRevision\": 1\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tắt lịch với revision cũ → 409",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules/{{pmTimeId}}/activation",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isActive\": true,\n  \"expectedRevision\": 1\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch theo giờ vận hành (mốc 500 h)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Thay dầu 500 h {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"USAGE_BASED\",\n  \"intervalHours\": 500,\n  \"nextDueHours\": 500\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('pmUsageId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập 499 h → chưa đến hạn",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"OPERATING_HOURS\",\n  \"value\": 499\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date(Date.now() - 2000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Đánh giá thành công', () => pm.expect(d.evaluationStatus).to.eql('SUCCEEDED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Chưa sinh phiếu ở 499 h",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/{{pmUsageId}}/work-orders",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Số phiếu do lịch sinh = 0', () => pm.expect(d.meta.total).to.eql(0));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập 505 h → vượt mốc",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"OPERATING_HOURS\",\n  \"value\": 505\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date(Date.now() - 1000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tự sinh 1 phiếu ở 505 h",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/{{pmUsageId}}/work-orders",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Số phiếu do lịch sinh = 1', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập giờ vận hành giảm → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"OPERATING_HOURS\",\n  \"value\": 100\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date().toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch theo ngưỡng nhiệt độ (85 °C)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Quá nhiệt ổ bi {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"CONDITION_BASED\",\n  \"conditionParameter\": \"TEMPERATURE\",\n  \"conditionThreshold\": 85,\n  \"conditionOperator\": \">=\",\n  \"maxReadingAgeMinutes\": 60,\n  \"cooldownMinutes\": 60,\n  \"measurementLocation\": \"Ổ bi trước\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                      "const d = pm.response.json().data;",
+                      "pm.collectionVariables.set('pmTempId', d.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Nhập 88 °C → vượt ngưỡng",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/readings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"measuredAt\": \"{{measuredAt}}\",\n  \"parameter\": \"TEMPERATURE\",\n  \"value\": 88\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('measuredAt', new Date(Date.now() - 1000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tự sinh 1 phiếu do quá nhiệt",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules/{{pmTempId}}/work-orders",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Số phiếu do lịch sinh = 1', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Số đo của thiết bị",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/assets/{{woAssetId}}/readings?parameter=TEMPERATURE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có 1 số đo nhiệt độ', () => pm.expect(d.meta.total).to.eql(1));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lịch thiếu chu kỳ → 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"Thiếu chu kỳ {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"TIME_BASED\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được tạo lịch → 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/schedules",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assetId\": \"{{woAssetId}}\",\n  \"title\": \"KTV {{runId}}\",\n  \"priority\": \"HIGH\",\n  \"scheduleType\": \"TIME_BASED\",\n  \"intervalDays\": 30,\n  \"nextDueDate\": \"{{today}}\"\n}"
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.6 Nhập Excel, báo cáo, thông báo",
+          "description": "reading-imports, reports, notifications.",
+          "item": [
+            {
+              "name": "Tải file mẫu nhập số đo",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reading-imports/template",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Đúng định dạng .xlsx', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Xem trước khi không gửi file → 400",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{baseUrl}}/reading-imports/preview",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Xác nhận lô không tồn tại → 404",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{baseUrl}}/reading-imports/00000000-0000-4000-8000-000000000000/confirm",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Danh sách lô nhập",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reading-imports",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Trả về mảng items', () => pm.expect(Array.isArray(d.items)).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không được nhập Excel → 403",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reading-imports",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Dashboard",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reports/dashboard",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có dữ liệu', () => pm.expect(Object.keys(d).length > 0).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Báo cáo MTTR / MTBF",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reports/kpi/mttr-mtbf",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có summary', () => pm.expect(!!d.summary).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Báo cáo với ngày sai → 400",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reports/dashboard?from=khong-phai-ngay",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{managerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "KTV không xem được báo cáo → 403",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reports/dashboard",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Danh sách thông báo quá hạn",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/notifications",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Có items và số chưa đọc', () => pm.expect(Array.isArray(d.items) && Number.isInteger(d.unread)).to.be.true);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Đánh dấu đọc thông báo không tồn tại → 404",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": "{{baseUrl}}/notifications/00000000-0000-4000-8000-000000000000/read",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{tech2Token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "06.7 Bảo mật - API SV03 yêu cầu đăng nhập",
+          "description": "Không có token → 401.",
+          "item": [
+            {
+              "name": "/work-orders không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/work-orders/my-tasks không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/work-orders/my-tasks",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/material-requests không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/material-requests",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/schedules không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/schedules",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/reading-imports không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reading-imports",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/reports/dashboard không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/reports/dashboard",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/notifications không token → 401",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/notifications",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "/sync/batch không token → 401",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/sync/batch",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operations\": []\n}"
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "99. Cleanup",

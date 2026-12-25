@@ -2,7 +2,7 @@ import { useEffect, useState, FormEvent } from "react";
 import apiClient from "../services/api-client";
 
 interface RoleItem {
-  id: string;
+  id: number | string;
   name: string;
   description?: string;
 }
@@ -14,7 +14,7 @@ interface UserItem {
   email: string;
   phoneNumber?: string;
   role?: {
-    id: string;
+    id: number | string;
     name: string;
     description?: string;
   };
@@ -48,7 +48,15 @@ export default function Users() {
   const [email, setEmail] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
-  const [roleId, setRoleId] = useState<string>("");
+  const [roleId, setRoleId] = useState<number>(0);
+
+  // Modal sửa thông tin tài khoản (PATCH /auth/users/:id)
+  const [editingUser, setEditingUser] = useState<UserItem | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editPhoneNumber, setEditPhoneNumber] = useState("");
+  const [editRoleId, setEditRoleId] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const canManageUsers = isCurrentUserAdmin();
 
@@ -61,13 +69,15 @@ export default function Users() {
         apiClient.get("/auth/roles"),
       ]);
 
-      const rawUsers = Array.isArray(usersRes) ? usersRes : [];
-      const rawRoles = Array.isArray(rolesRes) ? rolesRes : [];
+      const rawUsersPayload = (usersRes as any)?.data ?? usersRes;
+      const rawRolesPayload = (rolesRes as any)?.data ?? rolesRes;
+      const rawUsers = Array.isArray(rawUsersPayload) ? rawUsersPayload : [];
+      const rawRoles = Array.isArray(rawRolesPayload) ? rawRolesPayload : [];
 
       setUsersList(rawUsers);
       setRolesList(rawRoles);
       if (rawRoles.length > 0 && !roleId) {
-        setRoleId(rawRoles[0].id);
+        setRoleId(Number(rawRoles[0].id));
       }
     } catch (err: any) {
       const msg =
@@ -98,7 +108,7 @@ export default function Users() {
         email: email.trim(),
         phoneNumber: phoneNumber.trim() || undefined,
         password,
-        roleId,
+        roleId: Number(roleId),
       });
 
       setUsername("");
@@ -113,6 +123,39 @@ export default function Users() {
       setError(Array.isArray(msg) ? msg.join(", ") : msg);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOpenEditUser = (user: UserItem) => {
+    setEditingUser(user);
+    setEditFullName(user.fullName);
+    setEditEmail(user.email);
+    setEditPhoneNumber(user.phoneNumber || "");
+    setEditRoleId(user.role?.id || rolesList[0]?.id || "");
+  };
+
+  const handleUpdateUser = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingUser || !editFullName.trim() || !editEmail.trim()) return;
+
+    try {
+      setSavingEdit(true);
+      setError("");
+      await apiClient.patch(`/auth/users/${editingUser.id}`, {
+        fullName: editFullName.trim(),
+        email: editEmail.trim(),
+        phoneNumber: editPhoneNumber.trim() || undefined,
+        roleId: editRoleId || undefined,
+      });
+
+      setEditingUser(null);
+      await fetchUsersAndRoles();
+    } catch (err: any) {
+      const msg =
+        err.response?.data?.message || "Cập nhật thông tin tài khoản thất bại.";
+      setError(Array.isArray(msg) ? msg.join(", ") : msg);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -350,7 +393,7 @@ export default function Users() {
             </label>
             <select
               value={roleId}
-              onChange={(e) => setRoleId(e.target.value)}
+              onChange={(e) => setRoleId(Number(e.target.value))}
               style={{
                 width: "100%",
                 padding: "8px 10px",
@@ -465,27 +508,46 @@ export default function Users() {
                 </td>
                 {canManageUsers && (
                   <td style={{ padding: "12px 16px" }}>
-                    <button
-                      type="button"
-                      disabled={togglingId === u.id}
-                      onClick={() => handleToggleStatus(u)}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: "6px",
-                        border: "1px solid #cbd5e1",
-                        background: u.isActive ? "#fef2f2" : "#f0fdf4",
-                        color: u.isActive ? "#dc2626" : "#16a34a",
-                        fontWeight: 600,
-                        fontSize: "13px",
-                        cursor: togglingId === u.id ? "not-allowed" : "pointer",
-                      }}
-                    >
-                      {togglingId === u.id
-                        ? "Đang xử lý..."
-                        : u.isActive
-                          ? "Khóa"
-                          : "Mở khóa"}
-                    </button>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditUser(u)}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "6px",
+                          border: "1px solid #cbd5e1",
+                          background: "#f8fafc",
+                          color: "#0f172a",
+                          fontWeight: 600,
+                          fontSize: "13px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Sửa
+                      </button>
+                      <button
+                        type="button"
+                        disabled={togglingId === u.id}
+                        onClick={() => handleToggleStatus(u)}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "6px",
+                          border: "1px solid #cbd5e1",
+                          background: u.isActive ? "#fef2f2" : "#f0fdf4",
+                          color: u.isActive ? "#dc2626" : "#16a34a",
+                          fontWeight: 600,
+                          fontSize: "13px",
+                          cursor:
+                            togglingId === u.id ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        {togglingId === u.id
+                          ? "Đang xử lý..."
+                          : u.isActive
+                            ? "Khóa"
+                            : "Mở khóa"}
+                      </button>
+                    </div>
                   </td>
                 )}
               </tr>
@@ -493,6 +555,188 @@ export default function Users() {
           )}
         </tbody>
       </table>
+
+      {/* Modal Sửa thông tin tài khoản */}
+      {canManageUsers && editingUser && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.45)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            zIndex: 1000,
+            padding: "16px",
+          }}
+        >
+          <form
+            onSubmit={handleUpdateUser}
+            style={{
+              background: "#fff",
+              padding: "24px",
+              borderRadius: "10px",
+              width: "440px",
+              maxWidth: "100%",
+              display: "grid",
+              gap: "12px",
+            }}
+          >
+            <h3 style={{ margin: 0, color: "#0f172a" }}>
+              Sửa tài khoản ({editingUser.username})
+            </h3>
+
+            <div>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  marginBottom: "4px",
+                  color: "#334155",
+                }}
+              >
+                Họ và tên
+              </label>
+              <input
+                type="text"
+                required
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  marginBottom: "4px",
+                  color: "#334155",
+                }}
+              >
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  marginBottom: "4px",
+                  color: "#334155",
+                }}
+              >
+                Số điện thoại
+              </label>
+              <input
+                type="text"
+                value={editPhoneNumber}
+                onChange={(e) => setEditPhoneNumber(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  marginBottom: "4px",
+                  color: "#334155",
+                }}
+              >
+                Vai trò (Role)
+              </label>
+              <select
+                value={editRoleId}
+                onChange={(e) => setEditRoleId(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 10px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  background: "#fff",
+                }}
+              >
+                {rolesList.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} {r.description ? `- ${r.description}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "8px",
+                marginTop: "6px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  background: "#fff",
+                  cursor: "pointer",
+                }}
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "6px",
+                  border: "none",
+                  background: "#0284c7",
+                  color: "#fff",
+                  fontWeight: 600,
+                  cursor: savingEdit ? "not-allowed" : "pointer",
+                }}
+              >
+                {savingEdit ? "Đang lưu..." : "Lưu thay đổi"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

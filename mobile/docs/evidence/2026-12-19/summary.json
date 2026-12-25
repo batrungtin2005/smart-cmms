@@ -1,0 +1,88 @@
+{
+  "task": "SV05 2026-12-19 Web Backend Mobile LAN",
+  "develop": "e15784e13b813eeb56f39de6eb649df872aed73a",
+  "status": "blocked",
+  "fullFlowAccepted": false,
+  "dataset": {
+    "checkedAt": "2026-12-19T14:39:19.090Z",
+    "reusedExistingIsolatedData": true,
+    "dbPort": 5433,
+    "database": "smart_cmms_mobile_dev",
+    "assets": 301,
+    "parts": 64,
+    "work_orders": 1029,
+    "seeded_work_orders": 1000
+  },
+  "web": {
+    "startedAt": "2026-12-19T14:39:19.820Z",
+    "mode": "real-web-lan-integration-gate",
+    "api": "http://192.168.1.111:3001/api/v1",
+    "web": "http://192.168.1.111:5179",
+    "checks": [
+      "Admin credentials work with the real username DTO over LAN",
+      "Technician credentials and authenticated profile work over LAN",
+      "Real Web login form renders in Chrome through the LAN URL"
+    ],
+    "blockers": [
+      {
+        "owner": "SV04",
+        "stage": "Web Admin login",
+        "summary": "Web sends email while the backend DTO requires username; the real backend rejects the form.",
+        "affected": [
+          "Web creates and assigns work",
+          "Web approves materials",
+          "Web accepts CLOSED"
+        ]
+      }
+    ],
+    "fullFlowAccepted": false,
+    "physicalAndroidTested": false,
+    "iosTested": false,
+    "sourceCommit": "b80c46d5a1041b8e120c18785aaa1a454d7ede37",
+    "sourceHashes": {
+      "frontend/src/pages/Login.tsx": "2de07699d42b48d05a00335a4e8ce46caf123e20b1b7d2149aa80c8bce58bdbe",
+      "frontend/src/services/api-client.ts": "f72c04e33658eb7a60685f02024f5ff304e71145c12770b4de79ffd35c7e114f",
+      "backend/src/modules/auth/dto/login.dto.ts": "1b1e67866106c7ec9ce58ec1ae6094e4006cd0e7e6777f41edad69bb81fcb239",
+      "backend/src/main.ts": "ee496f4317505280e1937fcef10db8875aeecd96f9fd115ad0bf9469401925cf"
+    },
+    "webLogin": {
+      "httpStatus": 400,
+      "requestFields": [
+        "email",
+        "password"
+      ],
+      "validationMessages": "property email should not exist, username should not be empty, username must be a string"
+    },
+    "status": "blocked",
+    "screenshot": "web-login-result.png",
+    "finishedAt": "2026-12-19T14:39:23.092Z"
+  },
+  "native": {
+    "startedAt": "2026-12-19T14:38:32.450Z",
+    "mode": "native-android-lan-readiness",
+    "base": "http://192.168.1.111:3001/api/v1",
+    "serial": "emulator-5556",
+    "checks": [
+      "Install and verify the actual LAN APK without clearing app data",
+      "Sign in afresh from the native Android login form over LAN",
+      "Restart restores the session and downloads assigned work over LAN",
+      "Offline assigned cache survives another process restart"
+    ],
+    "fullWebMobileFlowAccepted": false,
+    "physicalAndroidTested": false,
+    "iosTested": false,
+    "emulatorWarnings": [],
+    "apkSha256": "13319829ebb6df5c986df7eb5f84dec8741c56753d24a520b0d22d66ec3847fa",
+    "sourceCommit": "b80c46d5a1041b8e120c18785aaa1a454d7ede37",
+    "androidApiLevel": 30,
+    "stage": "Offline assigned cache survives another process restart",
+    "lanCache": {
+      "pages": 1,
+      "visibleWorkOrders": 20
+    },
+    "status": "passed-readiness-only",
+    "finishedAt": "2026-12-19T14:40:43.953Z",
+    "networkRestored": true
+  },
+  "scope": "Real Chrome and Android emulator over LAN; existing isolated dataset; no Web create/approve/CLOSED flow accepted."
+}

@@ -91,6 +91,13 @@ export default function Reports() {
       return;
     }
 
+    if (fromDate && toDate && toDate <= fromDate) {
+      setErrorMsg(
+        "Đến ngày phải lớn hơn Từ ngày (không được trùng hoặc nhỏ hơn).",
+      );
+      return;
+    }
+
     setLoading(true);
     setErrorMsg("");
     try {
@@ -107,8 +114,15 @@ export default function Reports() {
         }),
       ]);
 
-      setDashboardData(dashRes.data?.data ?? dashRes.data ?? null);
-      setKpiData(kpiRes.data?.data ?? kpiRes.data ?? null);
+      const dashPayload: any = dashRes;
+      const kpiPayload: any = kpiRes;
+
+      setDashboardData(
+        dashPayload?.topFailureAssets
+          ? dashPayload
+          : (dashPayload?.data ?? null),
+      );
+      setKpiData(kpiPayload?.items ? kpiPayload : (kpiPayload?.data ?? null));
     } catch (err: unknown) {
       const e = err as {
         response?: { data?: { message?: string } };
@@ -129,6 +143,20 @@ export default function Reports() {
   }, [fetchReports]);
 
   const handleExportCsv = async () => {
+    if ((fromDate && !toDate) || (!fromDate && toDate)) {
+      setErrorMsg(
+        "Vui lòng chọn đầy đủ cả Từ ngày và Đến ngày (hoặc xóa trống cả hai).",
+      );
+      return;
+    }
+
+    if (fromDate && toDate && toDate <= fromDate) {
+      setErrorMsg(
+        "Đến ngày phải lớn hơn Từ ngày (không được trùng hoặc nhỏ hơn).",
+      );
+      return;
+    }
+
     setExportingCsv(true);
     setErrorMsg("");
     try {
@@ -142,11 +170,12 @@ export default function Reports() {
         baseParams.to = toDate;
       }
 
-      const kpiFullRes = await apiClient.get("/reports/kpi/mttr-mtbf", {
+      const kpiFullRes: any = await apiClient.get("/reports/kpi/mttr-mtbf", {
         params: baseParams,
       });
-      const fullKpi: KpiResponse = kpiFullRes.data?.data ??
-        kpiFullRes.data ?? { items: [], summary: {} };
+      const fullKpi: KpiResponse = kpiFullRes?.items
+        ? kpiFullRes
+        : (kpiFullRes?.data ?? { items: [], summary: {} });
 
       const lines: string[] = [];
 
@@ -297,8 +326,14 @@ export default function Reports() {
           <Filter size={15} /> Kỳ báo cáo:
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <label style={{ fontSize: "13px", color: "#64748b" }}>Từ ngày:</label>
+          <label
+            htmlFor="fromDate"
+            style={{ fontSize: "13px", color: "#64748b" }}
+          >
+            Từ ngày:
+          </label>
           <input
+            id="fromDate"
             type="date"
             value={fromDate}
             onChange={(e) => {
@@ -314,10 +349,14 @@ export default function Reports() {
           />
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <label style={{ fontSize: "13px", color: "#64748b" }}>
+          <label
+            htmlFor="toDate"
+            style={{ fontSize: "13px", color: "#64748b" }}
+          >
             Đến ngày:
           </label>
           <input
+            id="toDate"
             type="date"
             value={toDate}
             onChange={(e) => {

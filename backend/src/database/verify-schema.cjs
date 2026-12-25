@@ -79,10 +79,14 @@ async function main() {
         const sql = rows.find((c) => c.column_name === column.databaseName);
         const label = `${table.tableName}.${column.databaseName}`;
         if (column.type === 'enum') {
-          assert.equal(sql.udt_name, column.enumName, `${label}: enum name`);
+          // enumName trùng tên mặc định khiến synchronize tạo lại kiểu enum mỗi lần khởi động và lỗi khi bảng khác dùng chung
+          const defaultName = `${table.tableName}_${column.databaseName}_enum`;
+          assert.notEqual(column.enumName, defaultName, `${label}: remove redundant enumName`);
+          const enumName = column.enumName ?? defaultName;
+          assert.equal(sql.udt_name, enumName, `${label}: enum name`);
           const values = await client.query(
             'SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typname = $2 ORDER BY e.enumsortorder',
-            [schema, column.enumName],
+            [schema, enumName],
           );
           assert.deepEqual(values.rows.map((v) => v.enumlabel), column.enum, `${label}: enum values`);
         } else {

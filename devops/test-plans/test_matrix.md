@@ -16,3 +16,19 @@ Tài liệu này dùng để theo dõi, chứng minh với Giảng viên từng 
 | **TC-05** | **Xử lý Xung Đột (Conflict)** | Cài đặt số lượng phụ tùng `PART-FILTER-01` trong kho còn đúng **1 cái**. 2 kỹ thuật viên (hoặc 1 kỹ thuật viên offline và 1 quản lý trên Web) cùng xuất phụ tùng này. | Người gửi trước thành công, tồn kho về 0. Người gửi sau nhận thông báo lỗi xung đột `CONFLICT: Phụ tùng trong kho không đủ`, không để tồn kho bị âm. | Ảnh chụp màn hình thông báo lỗi xung đột và log giao dịch kho. |
 | **TC-06** | **Chỉ số MTTR & MTBF** | Chọn 1 máy nén khí `AST-001` có 3 lần sửa chữa mất 2h, 3h, 4h $\to$ MTTR = 3h. Tổng giờ chạy máy 900h với 3 sự cố $\to$ MTBF = 300h. | Dashboard hiển thị đúng giá trị MTTR và MTBF được tính từ các bản ghi sửa chữa thực tế. | Ảnh chụp thẻ KPI và đồ thị xu hướng trên Dashboard so khớp với dữ liệu trong database. |
 | **TC-07** | **CI/CD Tự Động** | Tạo 1 Pull Request sửa code đẩy lên GitHub nhánh `develop`. | GitHub Actions tự động kích hoạt workflow `ci.yml`, chạy lint, test và build thành công (màu xanh lá). | Ảnh chụp màn hình tab Actions trên GitHub với kết quả "Passed". |
+
+---
+
+## KẾT QUẢ CHẠY NGÀY 22/12/2026 (`develop` b3c0077)
+
+| Mã TC | API | Giao diện Web | Việc còn lại |
+|---|---|---|---|
+| TC-01 | ✅ Đạt | ✅ Đạt | Chụp ảnh |
+| TC-02 | ✅ Đạt | ❌ Trượt (WEB-02) | SV04 sửa, chạy lại |
+| TC-03 | ✅ Đạt | ❌ Trượt (WEB-02) | SV04 sửa, chạy lại |
+| TC-04 | ✅ Đạt | – | SV05 chạy trên máy Android thật |
+| TC-05 | ✅ Đạt | – | Chụp thông báo xung đột trên app |
+| TC-06 | ✅ Đạt | ❌ Trượt (WEB-02) | SV04 sửa, chạy lại |
+| TC-07 | ✅ Đạt | – | Chụp tab Actions |
+
+Đăng nhập Web đang lỗi (WEB-01) nên chưa demo được bất kỳ luồng Web nào. Chi tiết: [03_test_report.md](03_test_report.md).

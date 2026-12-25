@@ -279,3 +279,11 @@ Xem [HUONG_DAN_CHU_NHAT.md](HUONG_DAN_CHU_NHAT.md) và [báo cáo SV05](docs/SV0
 ## Kiểm thử ngày 18/12 — cache phụ tùng và vật tư
 
 Trong `mobile/`, chạy `flutter test test/offline_parts_materials_test.dart`. Bộ này dùng SQLite thật và repository mạng mô phỏng, không cần Docker/Android. Xem [33 ca kiểm tra và hai lỗi đã sửa](docs/SV05_OFFLINE_PARTS_2026-12-18.md).
+
+## Kiểm tra ngày 19/12 — Web và Android qua LAN
+
+Xem [lệnh chạy LAN tuần 7](HUONG_DAN_LAN_TUAN7.md) và [báo cáo/ảnh thật](docs/SV05_LAN_2026-12-19.md). Bốn nhóm kiểm tra Android LAN đạt; Web hiện bị HTTP 400 ngay khi đăng nhập, nên luồng tạo phiếu/duyệt kho/nghiệm thu Web chưa được xác nhận hoàn thành.
+
+## Chốt bàn giao ngày 20/12
+
+Xem [báo cáo mới nhất và việc còn cần phối hợp](docs/SV05_WEEK7_HANDOFF_2026-12-20.md). Bản gộp trên develop đạt analyzer, **304 test** và **4 nhóm Android LAN**; Web vẫn bị HTTP 400, CI chưa có mobile-checks. Khi chạy lại công cụ, đặt `$env:MOBILE_LAN_RUN='week7-20261220'` để lưu kết quả riêng. IP Wi-Fi lượt này là `192.168.1.135`, thay IP nếu mạng thay đổi.

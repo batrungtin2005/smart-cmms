@@ -1,0 +1,152 @@
+{
+  "task": "SV05 mobile handoff 2026-12-20",
+  "scope": "Mobile closeout support; no separate SV05 task scheduled for Sunday",
+  "develop": "f2cc0df20c524ceafb769e10d0a853e5c1094b97",
+  "checkedProductSource": "6c586a9891c676452b4b0b3298e166f95b274671",
+  "productSourceMatchesDevelop": true,
+  "mobileFullWebFlowAccepted": false,
+  "flutter": {
+    "passed": 304,
+    "skipped": 4,
+    "failed": 0,
+    "final": {
+      "success": true,
+      "type": "done",
+      "time": 43973
+    }
+  },
+  "web": {
+    "startedAt": "2026-12-20T13:52:56.753Z",
+    "mode": "real-web-lan-integration-gate",
+    "runLabel": "week7-20261220",
+    "api": "http://192.168.1.135:3001/api/v1",
+    "web": "http://192.168.1.135:5179",
+    "checks": [
+      "Admin credentials work with the real username DTO over LAN",
+      "Technician credentials and authenticated profile work over LAN",
+      "Real Web login form renders in Chrome through the LAN URL"
+    ],
+    "blockers": [
+      {
+        "owner": "SV04",
+        "stage": "Web Admin login",
+        "summary": "Web sends email while the backend DTO requires username; the real backend rejects the form.",
+        "affected": [
+          "Web creates and assigns work",
+          "Web approves materials",
+          "Web accepts CLOSED"
+        ]
+      }
+    ],
+    "fullFlowAccepted": false,
+    "physicalAndroidTested": false,
+    "iosTested": false,
+    "sourceCommit": "6c586a9891c676452b4b0b3298e166f95b274671",
+    "sourceHashes": {
+      "frontend/src/pages/Login.tsx": "2de07699d42b48d05a00335a4e8ce46caf123e20b1b7d2149aa80c8bce58bdbe",
+      "frontend/src/services/api-client.ts": "f72c04e33658eb7a60685f02024f5ff304e71145c12770b4de79ffd35c7e114f",
+      "backend/src/modules/auth/dto/login.dto.ts": "1b1e67866106c7ec9ce58ec1ae6094e4006cd0e7e6777f41edad69bb81fcb239",
+      "backend/src/main.ts": "ee496f4317505280e1937fcef10db8875aeecd96f9fd115ad0bf9469401925cf"
+    },
+    "webLogin": {
+      "httpStatus": 400,
+      "requestFields": [
+        "email",
+        "password"
+      ],
+      "validationMessages": "property email should not exist, username should not be empty, username must be a string"
+    },
+    "status": "blocked",
+    "screenshot": "web-login-result.png",
+    "finishedAt": "2026-12-20T13:53:10.513Z"
+  },
+  "native": {
+    "startedAt": "2026-12-20T13:54:41.434Z",
+    "mode": "native-android-lan-readiness",
+    "runLabel": "week7-20261220",
+    "base": "http://192.168.1.135:3001/api/v1",
+    "serial": "emulator-5556",
+    "checks": [
+      "Install and verify the actual LAN APK without clearing app data",
+      "Sign in afresh from the native Android login form over LAN",
+      "Restart restores the session and downloads assigned work over LAN",
+      "Offline assigned cache survives another process restart"
+    ],
+    "fullWebMobileFlowAccepted": false,
+    "physicalAndroidTested": false,
+    "iosTested": false,
+    "emulatorWarnings": [],
+    "apkSha256": "faf0d2a364a0586d2e631682b7ff52b4e8b95c8fbd264433037a4436c3f17080",
+    "sourceCommit": "6c586a9891c676452b4b0b3298e166f95b274671",
+    "androidApiLevel": 30,
+    "stage": "Offline assigned cache survives another process restart",
+    "lanCache": {
+      "pages": 1,
+      "visibleWorkOrders": 20
+    },
+    "status": "passed-readiness-only",
+    "finishedAt": "2026-12-20T13:56:31.510Z",
+    "networkRestored": true
+  },
+  "dataset": {
+    "checkedAt": "2026-12-20T13:54:55.325Z",
+    "dbPort": 5433,
+    "reusedExistingIsolatedData": true,
+    "database": "smart_cmms_mobile_dev",
+    "assets": 301,
+    "parts": 64,
+    "work_orders": 1029,
+    "seeded_work_orders": 1000
+  },
+  "github": {
+    "commit": "f2cc0df20c524ceafb769e10d0a853e5c1094b97",
+    "checks": [
+      {
+        "name": "Frontend Lint & Build",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/batrungtin2005/smart-cmms/actions/runs/50539654095/job/155944356861",
+        "completedAt": "2026-12-19T21:06:13Z"
+      },
+      {
+        "name": "Backend Lint, Test & Build",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/batrungtin2005/smart-cmms/actions/runs/50539654095/job/155944356604",
+        "completedAt": "2026-12-19T21:06:58Z"
+      },
+      {
+        "name": "Frontend Lint & Build",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/batrungtin2005/smart-cmms/actions/runs/50539639696/job/155944310367",
+        "completedAt": "2026-12-19T21:06:24Z"
+      },
+      {
+        "name": "Backend Lint, Test & Build",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/batrungtin2005/smart-cmms/actions/runs/50539639696/job/155944310101",
+        "completedAt": "2026-12-19T21:06:45Z"
+      }
+    ]
+  },
+  "pullRequest81": {
+    "checkedAt": "2026-12-20T13:57:54.4968004Z",
+    "number": 81,
+    "title": "Test/sv05 web mobile e2e demo",
+    "state": "open",
+    "merged": false,
+    "base": "develop",
+    "head": "235503fffa12095e02279bc35b9cc18cc24a1ced",
+    "url": "https://github.com/batrungtin2005/smart-cmms/pull/81"
+  },
+  "workflow": {
+    "mobileChecksJobPresent": false,
+    "flutterAnalyzeOrTestPresent": false
+  },
+  "priorEvidenceUnchanged": true,
+  "priorInstalledApkStillMatches": true,
+  "physicalAndroidTested": false,
+  "iosTested": false
+}
