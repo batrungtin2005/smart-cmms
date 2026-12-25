@@ -131,7 +131,7 @@ export default function Users() {
     setEditFullName(user.fullName);
     setEditEmail(user.email);
     setEditPhoneNumber(user.phoneNumber || "");
-    setEditRoleId(user.role?.id || rolesList[0]?.id || "");
+    setEditRoleId(String(user.role?.id ?? rolesList[0]?.id ?? ""));
   };
 
   const handleUpdateUser = async (e: FormEvent) => {
@@ -143,9 +143,8 @@ export default function Users() {
       setError("");
       await apiClient.patch(`/auth/users/${editingUser.id}`, {
         fullName: editFullName.trim(),
-        email: editEmail.trim(),
         phoneNumber: editPhoneNumber.trim() || undefined,
-        roleId: editRoleId || undefined,
+        roleId: editRoleId ? Number(editRoleId) : undefined,
       });
 
       setEditingUser(null);
