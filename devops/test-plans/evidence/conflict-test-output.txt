@@ -1,4 +1,4 @@
-Smart CMMS conflict test - http://localhost:3100/api/v1 - run 8783112
+Smart CMMS conflict test - http://localhost:3190/api/v1 - run 3212377
 
 CF-01  2 KTV offline cùng xin phụ tùng cuối cùng
   PASS  Cả 4 thao tác offline được đồng bộ (SYNCED)  (SYNCED,SYNCED,SYNCED,SYNCED)
@@ -9,7 +9,7 @@ CF-01  2 KTV offline cùng xin phụ tùng cuối cùng
   PASS  Yêu cầu thua vẫn PENDING để thủ kho xử lý sau  (PENDING)
 
 CF-02  Cùng 1 yêu cầu bị duyệt 2 lần cùng lúc
-  PASS  1 lần duyệt thành công, 1 lần nhận 409  (409,200)
+  PASS  1 lần duyệt thành công, 1 lần nhận 409  (200,409)
   PASS  Chỉ trừ kho 1 lần (5 + 0 - 1 = 4)  (tồn = 4)
 
 CF-03  Gửi lại cùng lô đồng bộ (mất phản hồi, app gửi lại)
