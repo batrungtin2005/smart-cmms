@@ -15,7 +15,7 @@ export default function Login() {
     setLoading(true);
     try {
       const loginData: any = await apiClient.post("/auth/login", {
-        email,
+        username: email.trim(),
         password,
       });
       const token = loginData?.access_token || loginData?.accessToken;

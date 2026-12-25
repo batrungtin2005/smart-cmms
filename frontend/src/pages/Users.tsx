@@ -2,7 +2,7 @@ import { useEffect, useState, FormEvent } from "react";
 import apiClient from "../services/api-client";
 
 interface RoleItem {
-  id: string;
+  id: number | string;
   name: string;
   description?: string;
 }
@@ -14,7 +14,7 @@ interface UserItem {
   email: string;
   phoneNumber?: string;
   role?: {
-    id: string;
+    id: number | string;
     name: string;
     description?: string;
   };
@@ -48,7 +48,7 @@ export default function Users() {
   const [email, setEmail] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
-  const [roleId, setRoleId] = useState<string>("");
+  const [roleId, setRoleId] = useState<number>(0);
 
   // Modal sửa thông tin tài khoản (PATCH /auth/users/:id)
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
@@ -77,7 +77,7 @@ export default function Users() {
       setUsersList(rawUsers);
       setRolesList(rawRoles);
       if (rawRoles.length > 0 && !roleId) {
-        setRoleId(rawRoles[0].id);
+        setRoleId(Number(rawRoles[0].id));
       }
     } catch (err: any) {
       const msg =
@@ -108,7 +108,7 @@ export default function Users() {
         email: email.trim(),
         phoneNumber: phoneNumber.trim() || undefined,
         password,
-        roleId,
+        roleId: Number(roleId),
       });
 
       setUsername("");
@@ -393,7 +393,7 @@ export default function Users() {
             </label>
             <select
               value={roleId}
-              onChange={(e) => setRoleId(e.target.value)}
+              onChange={(e) => setRoleId(Number(e.target.value))}
               style={{
                 width: "100%",
                 padding: "8px 10px",

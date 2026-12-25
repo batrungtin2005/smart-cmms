@@ -71,7 +71,7 @@ describe("Login Page", () => {
 
     await waitFor(() => {
       expect(apiClient.post).toHaveBeenCalledWith("/auth/login", {
-        email: "admin@zentech.vn",
+        username: "admin@zentech.vn",
         password: "Admin@123",
       });
       expect(localStorage.getItem("access_token")).toBe("valid-token-xyz");
