@@ -115,7 +115,17 @@ interface QrCodeResponse {
   };
 }
 
-function canCreateAsset(): boolean {
+const ASSET_STATUS_OPTIONS: Array<{
+  value: AssetItem["status"];
+  label: string;
+}> = [
+  { value: "OPERATIONAL", label: "Hoạt động" },
+  { value: "MAINTENANCE", label: "Bảo trì" },
+  { value: "DOWN", label: "Hỏng / Dừng máy" },
+  { value: "DECOMMISSIONED", label: "Ngừng sử dụng" },
+];
+
+function canManageAsset(): boolean {
   try {
     const raw = localStorage.getItem("user_info");
     if (!raw) return false;
@@ -176,6 +186,7 @@ export default function Assets() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   // Modal Chi tiết & Lịch sử
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -205,13 +216,14 @@ export default function Assets() {
   >("MEDIUM");
   const [formLocationId, setFormLocationId] = useState("");
 
-  const allowCreate = canCreateAsset();
+  const allowManage = canManageAsset();
   const flatLocations = flattenLocationTree(locationTree);
 
   const fetchLocations = async () => {
     try {
-      const res = await apiClient.get("/locations/tree");
-      const tree = Array.isArray(res) ? res : [];
+      const res: any = await apiClient.get("/locations/tree");
+      const rawTree = res?.data ?? res;
+      const tree = Array.isArray(rawTree) ? rawTree : [];
       setLocationTree(tree);
       if (tree.length > 0 && !formLocationId) {
         setFormLocationId(tree[0].id);
@@ -234,14 +246,16 @@ export default function Assets() {
       if (selectedLocationId) params.locationId = selectedLocationId;
 
       const res: any = await apiClient.get("/assets", { params });
-      const items = Array.isArray(res?.data)
-        ? res.data
-        : Array.isArray(res)
-          ? res
+      const payload = res?.data ?? res;
+      const items = Array.isArray(payload?.data)
+        ? payload.data
+        : Array.isArray(payload)
+          ? payload
           : [];
+      const meta = payload?.meta ?? res?.meta;
       setAssetsList(items);
-      setTotalAssets(res?.meta?.total ?? items.length);
-      setTotalPages(res?.meta?.totalPages ?? 1);
+      setTotalAssets(meta?.total ?? items.length);
+      setTotalPages(meta?.totalPages ?? 1);
     } catch (err: any) {
       const msg =
         err.response?.data?.message ||
@@ -260,6 +274,27 @@ export default function Assets() {
     fetchAssets();
   }, [currentPage, searchTerm, statusFilter, selectedLocationId]);
 
+  const handleUpdateAssetStatus = async (
+    asset: AssetItem,
+    nextStatus: AssetItem["status"],
+  ) => {
+    if (nextStatus === asset.status) return;
+    try {
+      setUpdatingStatusId(asset.id);
+      setError("");
+      await apiClient.patch(`/assets/${asset.id}/status`, {
+        status: nextStatus,
+      });
+      await Promise.all([fetchAssets(), fetchLocations()]);
+    } catch (err: any) {
+      const msg =
+        err.response?.data?.message || "Cập nhật trạng thái thiết bị thất bại.";
+      setError(Array.isArray(msg) ? msg.join(", ") : msg);
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   const handleOpenDetail = async (asset: AssetItem) => {
     setShowDetailModal(true);
     setDetailLoading(true);
@@ -271,8 +306,8 @@ export default function Assets() {
         apiClient.get(`/assets/${asset.id}`),
         apiClient.get(`/assets/${asset.id}/history`),
       ]);
-      setSelectedAssetDetail(detailRes as any);
-      setAssetHistory(historyRes as any);
+      setSelectedAssetDetail(((detailRes as any)?.data ?? detailRes) as any);
+      setAssetHistory(((historyRes as any)?.data ?? historyRes) as any);
     } catch (err: any) {
       const msg =
         err.response?.data?.message || "Không tải được chi tiết & lịch sử máy.";
@@ -289,7 +324,7 @@ export default function Assets() {
 
     try {
       const res = await apiClient.get(`/assets/${asset.id}/qr-code`);
-      setQrData(res as any);
+      setQrData(((res as any)?.data ?? res) as any);
     } catch (err: any) {
       const msg =
         err.response?.data?.message || "Không thể sinh mã QR cho thiết bị này.";
@@ -413,7 +448,7 @@ export default function Assets() {
           </p>
         </div>
 
-        {allowCreate && (
+        {allowManage && (
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
@@ -583,10 +618,11 @@ export default function Assets() {
                 }}
               >
                 <option value="ALL">Tất cả trạng thái</option>
-                <option value="OPERATIONAL">Hoạt động</option>
-                <option value="MAINTENANCE">Bảo trì</option>
-                <option value="DOWN">Hỏng / Dừng máy</option>
-                <option value="DECOMMISSIONED">Ngừng sử dụng</option>
+                {ASSET_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -654,6 +690,7 @@ export default function Assets() {
                 ) : (
                   assetsList.map((asset) => {
                     const st = formatStatusLabel(asset.status);
+                    const isUpdating = updatingStatusId === asset.id;
                     return (
                       <tr
                         key={asset.id}
@@ -673,18 +710,48 @@ export default function Assets() {
                           {asset.location?.name || "Chưa phân xưởng"}
                         </td>
                         <td style={{ padding: "12px" }}>
-                          <span
-                            style={{
-                              padding: "4px 8px",
-                              borderRadius: "4px",
-                              fontSize: "12px",
-                              fontWeight: "bold",
-                              background: st.bg,
-                              color: st.color,
-                            }}
-                          >
-                            {st.label}
-                          </span>
+                          {allowManage ? (
+                            <select
+                              aria-label={`Trạng thái ${asset.assetCode}`}
+                              value={asset.status}
+                              disabled={isUpdating}
+                              onChange={(e) =>
+                                handleUpdateAssetStatus(
+                                  asset,
+                                  e.target.value as AssetItem["status"],
+                                )
+                              }
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "4px",
+                                fontSize: "12px",
+                                fontWeight: "bold",
+                                background: st.bg,
+                                color: st.color,
+                                border: `1px solid ${st.color}33`,
+                                cursor: isUpdating ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              {ASSET_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: "4px",
+                                fontSize: "12px",
+                                fontWeight: "bold",
+                                background: st.bg,
+                                color: st.color,
+                              }}
+                            >
+                              {st.label}
+                            </span>
+                          )}
                         </td>
                         <td style={{ padding: "12px" }}>
                           <div style={{ display: "flex", gap: "8px" }}>
