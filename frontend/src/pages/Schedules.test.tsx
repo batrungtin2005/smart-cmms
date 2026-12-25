@@ -60,10 +60,11 @@ describe("Schedules Page", () => {
       expect(screen.getByText("TIME_BASED")).toBeInTheDocument();
       expect(screen.getByText("UPCOMING")).toBeInTheDocument();
     });
-
     fireEvent.click(screen.getByText("Tạo lịch PM"));
     await waitFor(() => {
-      expect(screen.getByText("CNC-01 - Máy CNC 01")).toBeInTheDocument();
+      expect(
+        screen.getByRole("option", { name: "CNC-01 - Máy CNC 01" }),
+      ).toBeInTheDocument();
     });
   });
 
