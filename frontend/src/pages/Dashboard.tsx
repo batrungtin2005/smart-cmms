@@ -132,13 +132,8 @@ export default function Dashboard() {
       const results = await Promise.allSettled(requests);
 
       if (results[0].status === "fulfilled") {
-        const woRes = results[0].value as {
-          data?: {
-            data?: { items?: UrgentWorkOrderItem[] };
-            items?: UrgentWorkOrderItem[];
-          };
-        };
-        const items = woRes.data?.data?.items ?? woRes.data?.items ?? [];
+        const woRes = results[0].value as any;
+        const items = woRes?.items ?? woRes?.data?.items ?? [];
         setUrgentOrders(
           Array.isArray(items)
             ? items.filter(
@@ -149,21 +144,15 @@ export default function Dashboard() {
       }
 
       if (canViewReports && results[1]?.status === "fulfilled") {
-        const dashRes = results[1].value as {
-          data?: { data?: DashboardReportData } & DashboardReportData;
-        };
-        setDashboardData(dashRes.data?.data ?? dashRes.data ?? null);
+        const dashRes = results[1].value as any;
+        setDashboardData(
+          dashRes?.assetStatus ? dashRes : (dashRes?.data ?? null),
+        );
       }
 
       if (canViewReports && results[2]?.status === "fulfilled") {
-        const kpiRes = results[2].value as {
-          data?: {
-            data?: { summary?: KpiSummaryData };
-            summary?: KpiSummaryData;
-          };
-        };
-        const summary =
-          kpiRes.data?.data?.summary ?? kpiRes.data?.summary ?? null;
+        const kpiRes = results[2].value as any;
+        const summary = kpiRes?.summary ?? kpiRes?.data?.summary ?? null;
         setKpiSummary(summary);
       }
     } finally {
