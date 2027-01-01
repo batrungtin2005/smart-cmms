@@ -106,7 +106,13 @@ export class MaterialRequestsService {
       .getRepository(MaterialRequest)
       .createQueryBuilder("request")
       .innerJoin("request.workOrder", "wo")
-      .addSelect(["wo.id", "wo.workOrderCode", "wo.title", "wo.status"]);
+      .addSelect(["wo.id", "wo.workOrderCode", "wo.title", "wo.status"])
+      .leftJoin("request.requestedBy", "requestedBy")
+      .addSelect([
+        "requestedBy.id",
+        "requestedBy.username",
+        "requestedBy.fullName",
+      ]);
     if (actor.role.name === "TECHNICIAN")
       qb.andWhere("request.requestedById = :actorId", { actorId: actor.id });
     if (query.workOrderId)
@@ -115,12 +121,39 @@ export class MaterialRequestsService {
       });
     if (query.status)
       qb.andWhere("request.status = :status", { status: query.status });
-    const [items, total] = await qb
+    const [requests, total] = await qb
       .orderBy("request.createdAt", "DESC")
       .addOrderBy("request.id", "DESC")
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();
+    const requestIds = requests.map((req) => req.id);
+    const linesByRequest = new Map<string, MaterialRequestItem[]>();
+    if (requestIds.length > 0) {
+      const lines = await this.database
+        .getRepository(MaterialRequestItem)
+        .createQueryBuilder("item")
+        .innerJoin("item.part", "part")
+        .addSelect([
+          "part.id",
+          "part.partCode",
+          "part.name",
+          "part.unit",
+          "part.currentStock",
+        ])
+        .where("item.requestId IN (:...requestIds)", { requestIds })
+        .orderBy("item.partId", "ASC")
+        .getMany();
+      for (const line of lines) {
+        const list = linesByRequest.get(line.requestId) ?? [];
+        list.push(line);
+        linesByRequest.set(line.requestId, list);
+      }
+    }
+    const items = requests.map((req) => ({
+      ...req,
+      items: linesByRequest.get(req.id) ?? [],
+    }));
     return {
       items,
       meta: {

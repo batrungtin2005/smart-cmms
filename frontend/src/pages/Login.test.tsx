@@ -37,15 +37,19 @@ describe("Login Page", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Smart CMMS")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("admin@zentech.vn")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Smart CMMS" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("admin hoặc admin@smartcmms.com"),
+    ).toHaveAttribute("type", "text");
     expect(screen.getByPlaceholderText("••••••••")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Đăng nhập" }),
     ).toBeInTheDocument();
   });
 
-  it("đăng nhập thành công, lưu token + user_info và chuyển hướng về trang chủ", async () => {
+  it("đăng nhập thành công bằng username không chứa @, lưu token + user_info và chuyển hướng về trang chủ", async () => {
     vi.mocked(apiClient.post).mockResolvedValueOnce({
       access_token: "valid-token-xyz",
     });
@@ -61,9 +65,12 @@ describe("Login Page", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(screen.getByPlaceholderText("admin@zentech.vn"), {
-      target: { value: "admin@zentech.vn" },
-    });
+    fireEvent.change(
+      screen.getByPlaceholderText("admin hoặc admin@smartcmms.com"),
+      {
+        target: { value: "admin" },
+      },
+    );
     fireEvent.change(screen.getByPlaceholderText("••••••••"), {
       target: { value: "Admin@123" },
     });
@@ -71,7 +78,7 @@ describe("Login Page", () => {
 
     await waitFor(() => {
       expect(apiClient.post).toHaveBeenCalledWith("/auth/login", {
-        username: "admin@zentech.vn",
+        username: "admin",
         password: "Admin@123",
       });
       expect(localStorage.getItem("access_token")).toBe("valid-token-xyz");
@@ -91,9 +98,12 @@ describe("Login Page", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(screen.getByPlaceholderText("admin@zentech.vn"), {
-      target: { value: "wrong@zentech.vn" },
-    });
+    fireEvent.change(
+      screen.getByPlaceholderText("admin hoặc admin@smartcmms.com"),
+      {
+        target: { value: "wrong@zentech.vn" },
+      },
+    );
     fireEvent.change(screen.getByPlaceholderText("••••••••"), {
       target: { value: "123456" },
     });

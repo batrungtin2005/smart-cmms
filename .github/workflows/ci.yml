@@ -85,6 +85,36 @@ jobs:
         run: npm run lint --if-present
         continue-on-error: true
 
+      - name: Run Frontend Unit Tests
+        working-directory: frontend
+        run: npm test
+
       - name: Build Frontend
         working-directory: frontend
         run: npm run build
+
+  mobile-checks:
+    name: Mobile Analyze & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter Dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Analyze Mobile Code
+        working-directory: mobile
+        run: flutter analyze --no-pub
+        continue-on-error: true
+
+      - name: Run Mobile Tests
+        working-directory: mobile
+        run: flutter test --no-pub

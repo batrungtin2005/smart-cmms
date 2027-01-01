@@ -70,11 +70,14 @@ cd mobile && flutter pub get && flutter run
 
 ## 2. Tài khoản đăng nhập kiểm thử
 
+> Lưu ý: Ô đăng nhập hỗ trợ nhập cả **Username** hoặc **Email** (API nhận trường `username`).
+
 | Vai trò | Username | Mật khẩu | Phạm vi sử dụng |
 |---|---|---|---|
-| **Admin** | `admin` | `Admin@123456` | Toàn quyền hệ thống Web (`Users`, `Assets`, `Parts`, `WorkOrders`, `Schedules`, `Reports`) |
-| **Quản lý bảo trì** | `quanly01` | `Test@123` | Điều phối Work Order, duyệt vật tư, tạo lịch PM, xem Dashboard MTTR/MTBF |
-| **Kỹ thuật viên** | `ktv01` | `Test@123` | Đăng nhập Mobile App, quét QR, nhận phiếu việc và đồng bộ offline |
+| **Admin** | `admin` *(hoặc `admin@smartcmms.com`)* | `Admin@123456` | Toàn quyền hệ thống Web (`Users`, `Assets`, `Parts`, `WorkOrders`, `Schedules`, `Reports`, duyệt vật tư) |
+| **Quản lý bảo trì** | `quanly01` | `Test@123` | Điều phối Work Order, tạo lịch PM, nghiệm thu đóng phiếu, xem Dashboard MTTR/MTBF |
+| **Thủ kho** | `qa_kho` *(nếu nạp `seed-test-users.sql`, hoặc tạo từ Admin)* | `Test@123` | Quản lý kho phụ tùng, duyệt/từ chối yêu cầu xuất vật tư (`material-requests`) |
+| **Kỹ thuật viên** | `ktv01` | `Test@123` | Đăng nhập Mobile App, quét QR, nhận phiếu việc, yêu cầu vật tư và đồng bộ offline |
 
 ---
 

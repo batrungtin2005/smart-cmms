@@ -135,7 +135,8 @@ interface AssetReadingRecord {
 
 function getCurrentUserRole(): string {
   try {
-    const rawUser = localStorage.getItem("user");
+    const rawUser =
+      localStorage.getItem("user_info") || localStorage.getItem("user");
     if (rawUser) {
       const parsed = JSON.parse(rawUser);
       const roleName =
@@ -143,8 +144,8 @@ function getCurrentUserRole(): string {
       if (roleName) return String(roleName).toUpperCase();
     }
     const token =
-      localStorage.getItem("accessToken") ||
       localStorage.getItem("access_token") ||
+      localStorage.getItem("accessToken") ||
       localStorage.getItem("token");
     if (token && token.split(".").length === 3) {
       const payload = JSON.parse(atob(token.split(".")[1]));
@@ -261,11 +262,13 @@ export default function Schedules() {
 
   const fetchAssets = useCallback(async () => {
     try {
-      const res = await apiClient.get("/assets", {
+      const res: any = await apiClient.get("/assets", {
         params: { page: 1, limit: 100 },
       });
       const list =
-        res.data?.data?.items ?? res.data?.items ?? res.data?.data ?? [];
+        res?.data?.items ??
+        res?.items ??
+        (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []);
       if (Array.isArray(list)) {
         setAssetsList(list);
         if (list.length > 0) {
@@ -293,8 +296,8 @@ export default function Schedules() {
       if (!dueOnly && stateFilter !== "ALL") params.state = stateFilter;
       if (activeFilter !== "ALL") params.active = activeFilter;
 
-      const res = await apiClient.get(endpoint, { params });
-      const payload = res.data?.data ?? res.data;
+      const res: any = await apiClient.get(endpoint, { params });
+      const payload = res?.items ? res : (res?.data ?? res);
       setSchedules(payload?.items ?? []);
       setTotalSchedules(payload?.meta?.total ?? 0);
       setTotalPages(payload?.meta?.totalPages ?? 1);
@@ -325,10 +328,10 @@ export default function Schedules() {
   const fetchAssetReadings = useCallback(async (assetId: string) => {
     if (!assetId) return;
     try {
-      const res = await apiClient.get(`/assets/${assetId}/readings`, {
+      const res: any = await apiClient.get(`/assets/${assetId}/readings`, {
         params: { page: 1, limit: 5 },
       });
-      const payload = res.data?.data ?? res.data;
+      const payload = res?.items ? res : (res?.data ?? res);
       setRecentReadings(payload?.items ?? []);
     } catch {
       setRecentReadings([]);
@@ -456,8 +459,8 @@ export default function Schedules() {
 
   const handleViewDetail = async (id: string) => {
     try {
-      const res = await apiClient.get(`/schedules/${id}`);
-      setDetailSchedule(res.data?.data ?? res.data);
+      const res: any = await apiClient.get(`/schedules/${id}`);
+      setDetailSchedule(res?.id ? res : (res?.data ?? res));
     } catch (err) {
       setErrorMsg(getApiErrorMessage(err));
     }
@@ -486,8 +489,8 @@ export default function Schedules() {
       };
       if (readingNotes.trim()) body.notes = readingNotes.trim();
 
-      const res = await apiClient.post("/readings", body);
-      const result = res.data?.data ?? res.data;
+      const res: any = await apiClient.post("/readings", body);
+      const result = res?.evaluationStatus ? res : (res?.data ?? res);
       setReadingValue("");
       setReadingNotes("");
       notifySuccess(
@@ -504,10 +507,11 @@ export default function Schedules() {
 
   const handleDownloadTemplate = async () => {
     try {
-      const res = await apiClient.get("/reading-imports/template", {
+      const res: any = await apiClient.get("/reading-imports/template", {
         responseType: "blob",
       });
-      const blob = new Blob([res.data], {
+      const blobData = res instanceof Blob ? res : (res?.data ?? res);
+      const blob = new Blob([blobData], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
       const url = window.URL.createObjectURL(blob);
@@ -532,10 +536,14 @@ export default function Schedules() {
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
-      const res = await apiClient.post("/reading-imports/preview", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      const batch: ReadingImportBatch = res.data?.data ?? res.data;
+      const res: any = await apiClient.post(
+        "/reading-imports/preview",
+        formData,
+        {
+          headers: { "Content-Type": "multipart/form-data" },
+        },
+      );
+      const batch: ReadingImportBatch = res?.id ? res : (res?.data ?? res);
       setPreviewBatch(batch);
       if (batch.errors?.length > 0) {
         setErrorMsg(
@@ -558,10 +566,10 @@ export default function Schedules() {
     setConfirmingExcel(true);
     setErrorMsg("");
     try {
-      const res = await apiClient.post(
+      const res: any = await apiClient.post(
         `/reading-imports/${previewBatch.id}/confirm`,
       );
-      const confirmed: ReadingImportBatch = res.data?.data ?? res.data;
+      const confirmed: ReadingImportBatch = res?.id ? res : (res?.data ?? res);
       setPreviewBatch(confirmed);
       notifySuccess(
         `Đã import thành công ${confirmed.rows?.length ?? 0} dòng chỉ số và kích hoạt đánh giá lịch PM!`,
