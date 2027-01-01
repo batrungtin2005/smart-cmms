@@ -385,3 +385,71 @@ describe("MaterialRequestsService.resolve", () => {
     expect(manager.save).not.toHaveBeenCalled();
   });
 });
+
+describe("MaterialRequestsService.list", () => {
+  it("loads requestedBy and batched items with part details for each request", async () => {
+    const requestRow = {
+      id: "mr-1",
+      workOrderId: "wo-1",
+      status: MaterialRequestStatus.PENDING,
+      requestedBy: { id: "tech-1", username: "ktv01", fullName: "KTV 01" },
+      workOrder: { id: "wo-1", workOrderCode: "WO-001", title: "Sửa máy CNC" },
+    };
+    const itemRow = {
+      id: "item-1",
+      requestId: "mr-1",
+      partId: "part-1",
+      quantity: 2,
+      part: {
+        id: "part-1",
+        partCode: "PRT-001",
+        name: "Vòng bi SKF",
+        unit: "Cái",
+        currentStock: 5,
+      },
+    };
+    const reqQb = {
+      innerJoin: jest.fn().mockReturnThis(),
+      leftJoin: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[requestRow], 1]),
+    };
+    const itemQb = {
+      innerJoin: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([itemRow]),
+    };
+    const database = {
+      getRepository: jest.fn((entity) => ({
+        createQueryBuilder: () =>
+          entity === MaterialRequest ? reqQb : itemQb,
+      })),
+    };
+    const service = new MaterialRequestsService(
+      database as unknown as DataSource,
+    );
+
+    const result = await service.list(
+      { page: 1, limit: 20 },
+      { id: "keeper-1", role: { name: "WAREHOUSE_KEEPER" } },
+    );
+
+    expect(reqQb.leftJoin).toHaveBeenCalledWith(
+      "request.requestedBy",
+      "requestedBy",
+    );
+    expect(itemQb.where).toHaveBeenCalledWith(
+      "item.requestId IN (:...requestIds)",
+      { requestIds: ["mr-1"] },
+    );
+    expect(result.items).toEqual([{ ...requestRow, items: [itemRow] }]);
+    expect(result.meta).toEqual({ total: 1, page: 1, limit: 20, totalPages: 1 });
+  });
+});
