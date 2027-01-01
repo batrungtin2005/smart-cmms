@@ -10,6 +10,19 @@ import {
 } from "lucide-react";
 import apiClient from "../services/api-client";
 
+interface MaterialRequestPartLine {
+  id?: string;
+  partId?: string;
+  quantity: number;
+  part?: {
+    id: string;
+    partCode: string;
+    name: string;
+    unit?: string;
+    currentStock?: number;
+  };
+}
+
 interface MaterialRequestItem {
   id: string;
   requestCode?: string;
@@ -18,9 +31,11 @@ interface MaterialRequestItem {
   requestedQuantity?: number;
   notes?: string;
   reason?: string;
+  resolutionReason?: string | null;
   rejectionReason?: string;
   createdAt?: string;
   updatedAt?: string;
+  items?: MaterialRequestPartLine[];
   part?: {
     id: string;
     partCode: string;
@@ -43,6 +58,22 @@ interface MaterialRequestItem {
     fullName?: string;
     username?: string;
   };
+}
+
+function getRequestLines(item: MaterialRequestItem): MaterialRequestPartLine[] {
+  if (Array.isArray(item.items) && item.items.length > 0) {
+    return item.items;
+  }
+  if (item.part) {
+    return [
+      {
+        partId: item.part.id,
+        quantity: item.requestedQuantity ?? item.quantity ?? 0,
+        part: item.part,
+      },
+    ];
+  }
+  return [];
 }
 
 function getCurrentUserRole(): string {
@@ -109,7 +140,8 @@ export default function MaterialRequests() {
   }, [statusFilter]);
 
   const handleApprove = async (item: MaterialRequestItem) => {
-    const label = item.requestCode || item.part?.partCode || item.id;
+    const firstPartCode = getRequestLines(item)[0]?.part?.partCode;
+    const label = item.requestCode || firstPartCode || item.id;
     if (
       !window.confirm(`Xác nhận duyệt và xuất kho cho yêu cầu vật tư ${label}?`)
     ) {
@@ -142,7 +174,6 @@ export default function MaterialRequests() {
       setSuccessMsg("");
       await apiClient.patch(`/material-requests/${rejectTarget.id}/reject`, {
         reason: rejectReason.trim() || "Từ chối xuất kho",
-        rejectionReason: rejectReason.trim() || "Từ chối xuất kho",
       });
       setSuccessMsg(
         `Đã từ chối yêu cầu ${rejectTarget.requestCode || rejectTarget.id}.`,
@@ -162,16 +193,20 @@ export default function MaterialRequests() {
   const filteredRequests = requests.filter((item) => {
     const keyword = searchTerm.trim().toLowerCase();
     if (!keyword) return true;
+    const partTexts = getRequestLines(item).flatMap((line) => [
+      line.part?.partCode,
+      line.part?.name,
+    ]);
     const text = [
       item.requestCode,
-      item.part?.partCode,
-      item.part?.name,
+      ...partTexts,
       item.workOrder?.workOrderCode,
       item.workOrder?.title,
       item.requestedBy?.fullName,
       item.requestedBy?.username,
       item.notes,
       item.reason,
+      item.resolutionReason,
     ]
       .filter(Boolean)
       .join(" ")
@@ -460,8 +495,9 @@ export default function MaterialRequests() {
               </tr>
             ) : (
               filteredRequests.map((item) => {
-                const qty = item.requestedQuantity ?? item.quantity ?? 0;
-                const stock = item.part?.currentStock ?? null;
+                const lines = getRequestLines(item);
+                const resolvedReason =
+                  item.resolutionReason || item.rejectionReason;
                 const isPending =
                   (item.status || "").toUpperCase() === "PENDING";
                 const isBusy = submittingId === item.id;
@@ -489,25 +525,66 @@ export default function MaterialRequests() {
                       )}
                     </td>
                     <td style={{ padding: "12px 16px" }}>
-                      <div style={{ fontWeight: 600 }}>
-                        {item.part?.partCode || "-"}
-                      </div>
-                      <div style={{ fontSize: "13px", color: "#475569" }}>
-                        {item.part?.name || "-"}
-                      </div>
-                    </td>
-                    <td style={{ padding: "12px 16px" }}>
-                      <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                        {qty} {item.part?.unit || ""}
-                      </div>
-                      {stock !== null && (
+                      {lines.length === 0 ? (
+                        <span style={{ color: "#94a3b8" }}>-</span>
+                      ) : (
                         <div
                           style={{
-                            fontSize: "12px",
-                            color: stock < qty ? "#dc2626" : "#64748b",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
                           }}
                         >
-                          Tồn: {stock} {item.part?.unit || ""}
+                          {lines.map((line, idx) => (
+                            <div key={line.id || line.partId || idx}>
+                              <div style={{ fontWeight: 600 }}>
+                                {line.part?.partCode || "-"}
+                              </div>
+                              <div
+                                style={{ fontSize: "13px", color: "#475569" }}
+                              >
+                                {line.part?.name || "-"}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: "12px 16px" }}>
+                      {lines.length === 0 ? (
+                        <span style={{ color: "#94a3b8" }}>-</span>
+                      ) : (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                          }}
+                        >
+                          {lines.map((line, idx) => {
+                            const qty = line.quantity ?? 0;
+                            const stock = line.part?.currentStock ?? null;
+                            const unit = line.part?.unit || "";
+                            return (
+                              <div key={line.id || line.partId || idx}>
+                                <div
+                                  style={{ fontWeight: 700, color: "#0f172a" }}
+                                >
+                                  {qty} {unit}
+                                </div>
+                                {stock !== null && (
+                                  <div
+                                    style={{
+                                      fontSize: "12px",
+                                      color: stock < qty ? "#dc2626" : "#64748b",
+                                    }}
+                                  >
+                                    Tồn: {stock} {unit}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </td>
@@ -543,9 +620,18 @@ export default function MaterialRequests() {
                         fontSize: "13px",
                       }}
                     >
-                      {item.rejectionReason ? (
-                        <span style={{ color: "#b91c1c" }}>
-                          Lý do từ chối: {item.rejectionReason}
+                      {resolvedReason ? (
+                        <span
+                          style={{
+                            color:
+                              (item.status || "").toUpperCase() === "REJECTED"
+                                ? "#b91c1c"
+                                : "#475569",
+                          }}
+                        >
+                          {(item.status || "").toUpperCase() === "REJECTED"
+                            ? `Lý do từ chối: ${resolvedReason}`
+                            : resolvedReason}
                         </span>
                       ) : (
                         item.notes || item.reason || "-"
@@ -667,7 +753,11 @@ export default function MaterialRequests() {
               <strong>
                 {rejectTarget.requestCode || rejectTarget.id.slice(0, 8)}
               </strong>{" "}
-              — {rejectTarget.part?.name}
+              —{" "}
+              {getRequestLines(rejectTarget)
+                .map((line) => line.part?.name || line.part?.partCode)
+                .filter(Boolean)
+                .join(", ") || "-"}
             </p>
 
             <div style={{ marginBottom: "16px" }}>
