@@ -164,15 +164,7 @@ export default function Login() {
               </div>
 
               <div className="cmms-field">
-                <div className="cmms-label-row">
-                  <label htmlFor="password">Mật khẩu</label>
-                  <span
-                    className="cmms-link"
-                    title="Liên hệ Admin để đặt lại mật khẩu"
-                  >
-                    Quên mật khẩu?
-                  </span>
-                </div>
+                <label htmlFor="password">Mật khẩu</label>
                 <div className="cmms-input-wrap">
                   <svg
                     className="cmms-icon"
@@ -420,9 +412,7 @@ const css = `
   }
   .cmms-form { display: flex; flex-direction: column; gap: 18px; }
   .cmms-field { display: flex; flex-direction: column; gap: 7px; }
-  .cmms-label-row { display: flex; justify-content: space-between; align-items: center; }
   .cmms-field label { font-size: 13px; font-weight: 500; color: #cbd5e1; }
-  .cmms-link { font-size: 12.5px; color: #38bdf8; cursor: pointer; }
   .cmms-link:hover { opacity: 0.8; text-decoration: underline; }
   .cmms-input-wrap { position: relative; display: flex; align-items: center; }
   .cmms-icon { position: absolute; left: 14px; color: #64748b; pointer-events: none; }
